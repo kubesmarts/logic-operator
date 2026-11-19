@@ -37569,8 +37569,9 @@ spec:
                       and Quartz datastores.
                     properties:
                       quartz:
-                        description: Quartz configures a separate datasource for Quartz
-                          tables; defaults to Runtime.
+                        description: |-
+                          Quartz configures a separate datasource for Quartz tables; defaults to Runtime.
+                          Its tables are migrated only when its dbMigrationStrategy is job.
                         properties:
                           dbMigrationStrategy:
                             default: service
