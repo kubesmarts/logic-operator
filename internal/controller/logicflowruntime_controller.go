@@ -205,7 +205,8 @@ func (r *LogicFlowRuntimeReconciler) applyDeployment(ctx context.Context, rt *lo
 		WithFlowVolumeMounts(configMaps),
 	}
 	if eff != nil {
-		opts = append(opts, WithDurableEnvVars(rt), WithQuartzSchedulerEnvVars(rt), DurableStartupProbe(tunings))
+		opts = append(opts, WithDurableEnvVars(rt), WithQuartzSchedulerEnvVars(rt), DurableStartupProbe(tunings),
+			WithQuartzMigrationEnvVars(&eff.Platform.Spec.Runtime.Persistence.Quartz))
 	}
 	spec := ToDeploymentSpec(
 		ContainerNameRunner,
