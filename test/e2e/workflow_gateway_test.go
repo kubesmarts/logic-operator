@@ -203,6 +203,13 @@ spec:
 			}
 			Eventually(verifyRuntimeEndpoints, 2*time.Minute, 5*time.Second).Should(Succeed())
 
+			// Applying the workflow rolls the Deployment; wait so the port-forward targets the new pod.
+			By("waiting for the runtime Deployment rollout to finish")
+			cmd = exec.Command("kubectl", "rollout", "status", "deployment/gateway-test-runtime",
+				"-n", testNamespace, "--timeout=2m")
+			_, err = utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+
 			By("opening a port-forward to the runtime metrics endpoint")
 			runnerURL, stopPortForward, err := startRunnerPortForwardInNamespace(testNamespace, "svc/gateway-test-runtime")
 			Expect(err).NotTo(HaveOccurred())
