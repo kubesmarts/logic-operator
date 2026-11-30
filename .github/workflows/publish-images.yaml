@@ -201,22 +201,26 @@ jobs:
   push-operator:
     name: Publish operator image
     needs: [setup, build-operator]
-    uses: ./.github/workflows/publish-one-image.yaml
+    uses: kubesmarts/logic-agents/.github/workflows/publish-quay-image.yml@71e652e0ceb2d8165f52fe6e5ca1d684ac288416
     with:
       image_name: kubesmarts/logic-operator
       image_tag: ${{ needs.setup.outputs.operator_image_tag }}
       artifact_name: artifact-operator
-    secrets: inherit
+    secrets:
+      QUAY_ROBOT_ACCOUNT: ${{ secrets.QUAY_ROBOT_ACCOUNT }}
+      QUAY_ROBOT_TOKEN: ${{ secrets.QUAY_ROBOT_TOKEN }}
 
   push-gateway:
     name: Publish gateway image
     needs: [setup, build-gateway]
-    uses: ./.github/workflows/publish-one-image.yaml
+    uses: kubesmarts/logic-agents/.github/workflows/publish-quay-image.yml@71e652e0ceb2d8165f52fe6e5ca1d684ac288416
     with:
       image_name: kubesmarts/workflow-gateway
       image_tag: ${{ needs.setup.outputs.gateway_image_tag }}
       artifact_name: artifact-gateway
-    secrets: inherit
+    secrets:
+      QUAY_ROBOT_ACCOUNT: ${{ secrets.QUAY_ROBOT_ACCOUNT }}
+      QUAY_ROBOT_TOKEN: ${{ secrets.QUAY_ROBOT_TOKEN }}
 
   summary:
     name: Summary

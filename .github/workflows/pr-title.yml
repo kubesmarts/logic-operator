@@ -1,0 +1,14 @@
+name: Check PR Title
+
+on:
+  # pull_request_target so fork PRs can be checked too; no code is checked out.
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional-commit:
+    name: Conventional Commit
+    uses: kubesmarts/logic-agents/.github/workflows/pr-title.yml@71e652e0ceb2d8165f52fe6e5ca1d684ac288416

@@ -45,3 +45,7 @@ internal/controller/configs/vector/mode1-postgresql/*
 # Generated Helm chart packages and staging files
 dist/helm/
 charts/**/*.tgz
+
+# Local copies managed by logic-agents
+/.logic-agents/
+/.agents/skills/logic-*/
