@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"os/exec"
 	"strings"
@@ -327,7 +326,7 @@ func startRunnerPortForward(podName string) (string, func(), error) {
 	return startRunnerPortForwardInNamespace(durableNamespace, podName)
 }
 
-func startRunnerPortForwardInNamespace(namespace, podName string) (string, func(), error) {
+func startRunnerPortForwardInNamespace(namespace, target string) (string, func(), error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", nil, err
@@ -337,12 +336,20 @@ func startRunnerPortForwardInNamespace(namespace, podName string) (string, func(
 		return "", nil, err
 	}
 
+	targetResource := target
+	remotePort := 8080
+	if strings.HasPrefix(target, "svc/") {
+		remotePort = 80
+	} else if !strings.Contains(target, "/") {
+		targetResource = "pod/" + target
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, "kubectl", "port-forward",
 		"--address=127.0.0.1", "-n", namespace,
-		"pod/"+podName, fmt.Sprintf("%d:8080", localPort))
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
+		targetResource, fmt.Sprintf("%d:%d", localPort, remotePort))
+	cmd.Stdout = GinkgoWriter
+	cmd.Stderr = GinkgoWriter
 	if err := cmd.Start(); err != nil {
 		cancel()
 		return "", nil, err
