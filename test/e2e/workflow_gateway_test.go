@@ -140,10 +140,11 @@ spec:
 
 		It("should route workflow execution through gateway and support suspend/resume lifecycle", func() {
 			const gatewayURL = "http://" + gatewayHost
+			httpClient := &http.Client{Timeout: 10 * time.Second}
 
 			By("waiting for the workflow to appear in the gateway catalog")
 			verifyWorkflowRoute := func(g Gomega) {
-				resp, err := http.Get(gatewayURL + "/v1/definitions")
+				resp, err := httpClient.Get(gatewayURL + "/v1/definitions")
 				if err != nil {
 					g.Expect(err).NotTo(HaveOccurred())
 					return
@@ -174,40 +175,42 @@ spec:
 			}
 			Eventually(verifyWorkflowRoute, 30*time.Second, time.Second).Should(Succeed())
 
-			By("waiting for the runtime to apply the workflow and become ready")
-			verifyRuntimeReady := func(g Gomega) {
+			By("waiting for the runtime to observe the workflow definition")
+			verifyRuntimeDefinition := func(g Gomega) {
 				cmd := exec.Command("kubectl", "get", "logicflowruntime", "gateway-test-runtime",
 					"-n", testNamespace,
-					"-o", "jsonpath={.status.phase}")
-				phase, err := utils.Run(cmd)
+					"-o", `jsonpath={.status.definitions[?(@.name=="sleepy-workflow")].name}`)
+				out, err := utils.Run(cmd)
 				g.Expect(err).NotTo(HaveOccurred())
-				g.Expect(phase).To(Equal("Ready"), "Runtime is not ready after applying the workflow")
+				g.Expect(out).To(Equal("sleepy-workflow"))
+			}
+			Eventually(verifyRuntimeDefinition, 2*time.Minute, 5*time.Second).Should(Succeed())
 
-				cmd = exec.Command("kubectl", "get", "endpoints", "gateway-test-runtime",
+			By("waiting for the runtime Deployment rollout to complete")
+			cmd := exec.Command("kubectl", "rollout", "status", "deployment/gateway-test-runtime",
+				"-n", testNamespace, "--timeout=2m")
+			_, err := utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+
+			By("waiting for the runtime Service endpoints to be ready")
+			verifyRuntimeEndpoints := func(g Gomega) {
+				c := exec.Command("kubectl", "get", "endpoints", "gateway-test-runtime",
 					"-n", testNamespace,
 					"-o", "jsonpath={.subsets[*].addresses[*].ip}")
-				output, err := utils.Run(cmd)
+				output, err := utils.Run(c)
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(output).NotTo(BeEmpty(), "Runtime Service has no ready endpoints")
 			}
-			Eventually(verifyRuntimeReady, 2*time.Minute, 5*time.Second).Should(Succeed())
+			Eventually(verifyRuntimeEndpoints, 2*time.Minute, 5*time.Second).Should(Succeed())
 
 			By("opening a port-forward to the runtime metrics endpoint")
-			cmd := exec.Command("kubectl", "get", "pods",
-				"-l", "app.kubernetes.io/name=gateway-test-runtime",
-				"-n", testNamespace,
-				"-o", "jsonpath={.items[0].metadata.name}")
-			runtimePod, err := utils.Run(cmd)
-			Expect(err).NotTo(HaveOccurred())
-			runtimePod = strings.TrimSpace(runtimePod)
-			Expect(runtimePod).NotTo(BeEmpty(), "Runtime pod not found")
-			runnerURL, stopPortForward, err := startRunnerPortForwardInNamespace(testNamespace, runtimePod)
+			runnerURL, stopPortForward, err := startRunnerPortForwardInNamespace(testNamespace, "svc/gateway-test-runtime")
 			Expect(err).NotTo(HaveOccurred())
 			DeferCleanup(stopPortForward)
 
 			By("waiting for the runner to register the workflow")
 			verifyRunnerWorkflow := func(g Gomega) {
-				resp, err := http.Get(runnerURL + "/q/flow/definitions?namespace=" + url.QueryEscape(testNamespace))
+				resp, err := httpClient.Get(runnerURL + "/q/flow/definitions?namespace=" + url.QueryEscape(testNamespace))
 				if err != nil {
 					g.Expect(err).NotTo(HaveOccurred())
 					return
@@ -233,7 +236,7 @@ spec:
 			Eventually(verifyRunnerWorkflow, 2*time.Minute, time.Second).Should(Succeed())
 
 			readCompletedCount := func() (float64, error) {
-				resp, err := http.Get(runnerURL + "/q/metrics")
+				resp, err := httpClient.Get(runnerURL + "/q/metrics")
 				if err != nil {
 					return 0, err
 				}
@@ -271,7 +274,7 @@ spec:
 			Expect(err).NotTo(HaveOccurred())
 
 			execURL := fmt.Sprintf("%s/v1/runtime/%s/sleepy-workflow/1.0.0", gatewayURL, testNamespace)
-			resp, err := http.Post(execURL, "application/json", bytes.NewReader(execBody))
+			resp, err := httpClient.Post(execURL, "application/json", bytes.NewReader(execBody))
 			Expect(err).NotTo(HaveOccurred(), "Failed to post workflow execution")
 			defer func() { _ = resp.Body.Close() }()
 			respBytes, err := io.ReadAll(resp.Body)
@@ -289,8 +292,7 @@ spec:
 			suspendURL := fmt.Sprintf("%s/v1/runtime/%s/sleepy-workflow/instance/%s/suspend", gatewayURL, testNamespace, instanceID)
 			suspendReq, err := http.NewRequest("POST", suspendURL, nil)
 			Expect(err).NotTo(HaveOccurred())
-			client := &http.Client{Timeout: 10 * time.Second}
-			resp, err = client.Do(suspendReq)
+			resp, err = httpClient.Do(suspendReq)
 			Expect(err).NotTo(HaveOccurred(), "Failed to suspend instance")
 			defer func() { _ = resp.Body.Close() }()
 			Expect(resp.StatusCode).To(Equal(http.StatusOK), "Suspend should succeed")
@@ -299,7 +301,7 @@ spec:
 			resumeURL := fmt.Sprintf("%s/v1/runtime/%s/sleepy-workflow/instance/%s/resume", gatewayURL, testNamespace, instanceID)
 			resumeReq, err := http.NewRequest("POST", resumeURL, nil)
 			Expect(err).NotTo(HaveOccurred())
-			resp, err = client.Do(resumeReq)
+			resp, err = httpClient.Do(resumeReq)
 			Expect(err).NotTo(HaveOccurred(), "Failed to resume instance")
 			defer func() { _ = resp.Body.Close() }()
 			Expect(resp.StatusCode).To(Equal(http.StatusOK), "Resume should succeed")
