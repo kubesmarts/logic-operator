@@ -526,6 +526,27 @@ spec:
 				g.Expect(out).To(ContainSubstring("dataindex-test-b"))
 			}, 3*time.Minute, 10*time.Second).Should(Succeed())
 
+			By("creating the workflow definition in the primary namespace")
+			cmd = exec.Command("kubectl", "apply", "-f", "-")
+			cmd.Stdin = strings.NewReader(dataIndexIntegrationWorkflowYAML)
+			_, err = utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(func() {
+				cmd := exec.Command("kubectl", "delete", "logicflowdefinition", "e2e-dataindex-integration-wf",
+					"-n", namespace, "--ignore-not-found")
+				_, _ = utils.Run(cmd)
+			})
+
+			By("waiting for the workflow to be registered in the primary runtime")
+			Eventually(func(g Gomega) {
+				cmd := exec.Command("kubectl", "get", "logicflowruntime", runtimeName,
+					"-n", namespace,
+					"-o", `jsonpath={.status.definitions[?(@.name=="dataindex-test")].name}`)
+				out, err := utils.Run(cmd)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(out).To(Equal("dataindex-test"))
+			}, 2*time.Minute, 5*time.Second).Should(Succeed())
+
 			By("executing a workflow in each runtime namespace")
 			execIn := func(runtimeNamespace, runtime, flowName string) {
 				Eventually(func(g Gomega) {
