@@ -210,6 +210,12 @@ spec:
 A Job that succeeds is not rerun unless its configuration changes. A failed Job is rerun once
 it is deleted, either manually or by its one-hour TTL.
 
+Migrations run online. When a change produces a new Job, for example a new migrator image after an
+operator upgrade, Data Index and runtime pods that are already running keep serving against the
+schema while the Job alters it. The operator only holds Deployment updates until the Job succeeds,
+so new workload versions always start on the migrated schema. Each migration must therefore stay
+compatible with the workload version that is already running (expand/contract).
+
 == Status
 
 Status reports readiness for configured components and includes an aggregate `phase` and
