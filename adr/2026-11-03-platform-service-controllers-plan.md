@@ -14,7 +14,7 @@
 
 - Module path: `github.com/kubesmarts/logic-operator`
 - No license/copyright headers on new files (an automated script adds them).
-- **Commit policy (project rule):** Do NOT run `git commit` without the user's exact phrase `APPROVED: commit`. Each task's "Commit" step is staged and proposed, then blocks on that phrase.
+- Follow the repository [Git workflow rules](../AGENTS.md#git-workflow-rules).
 - Use native SSA (`r.Apply` with apply configurations, `client.FieldOwner(FieldOwnerLogicOperator)`, `client.ForceOwnership`) for all child resources — never read-before-write. See `adr/implementation/controller-reconciliation-pattern.md`.
 - Conditions carry `ObservedGeneration` and positive polarity; `.status` is observed, not constructed.
 - **Behavior preservation:** this is a refactor. The existing Ginkgo suite (`logicplatform_controller_test.go`, `logicplatform_controller_workflow_gateway_test.go`) is the regression oracle and must stay green **unchanged** at every task boundary. Do not edit those test files except where a task explicitly says so.
@@ -163,7 +163,7 @@ Inputs/behaviors the spec implies but the existing suite may not pin after the r
   Run: `make test` (or `go test ./internal/controller/ -count=1` once envtest assets are set up)
   Expected: PASS, existing Ginkgo specs unchanged.
 
-- [ ] **Step 7: Commit** (stage, propose message, wait for `APPROVED: commit`)
+- [ ] **Step 7: Commit**
 
   ```bash
   git add internal/controller/platform_component.go internal/controller/platform_component_test.go internal/controller/logicplatform_controller.go
@@ -194,7 +194,7 @@ Inputs/behaviors the spec implies but the existing suite may not pin after the r
   Run: `make test`
   Expected: PASS (same specs as Task 1).
 
-- [ ] **Step 4: Commit** (stage, propose, wait for `APPROVED: commit`)
+- [ ] **Step 4: Commit**
 
   ```bash
   git add internal/controller/platform_dataindex.go internal/controller/platform_component.go internal/controller/logicplatform_controller.go
@@ -224,7 +224,7 @@ Inputs/behaviors the spec implies but the existing suite may not pin after the r
   Run: `make test`
   Expected: PASS.
 
-- [ ] **Step 4: Commit** (stage, propose, wait for `APPROVED: commit`)
+- [ ] **Step 4: Commit**
 
   ```bash
   git add internal/controller/platform_vector.go internal/controller/platform_component.go internal/controller/logicplatform_controller.go
@@ -254,7 +254,7 @@ Inputs/behaviors the spec implies but the existing suite may not pin after the r
   Run: `make test`
   Expected: PASS — in particular `logicplatform_controller_workflow_gateway_test.go` (finalizer added when enabled; resources cleaned and finalizer removed on delete).
 
-- [ ] **Step 4: Commit** (stage, propose, wait for `APPROVED: commit`)
+- [ ] **Step 4: Commit**
 
   ```bash
   git add internal/controller/platform_gateway.go internal/controller/platform_component.go internal/controller/logicplatform_controller.go
@@ -283,7 +283,7 @@ Inputs/behaviors the spec implies but the existing suite may not pin after the r
   Run: `make build && make test`
   Expected: PASS.
 
-- [ ] **Step 4: Commit** (stage, propose, wait for `APPROVED: commit`)
+- [ ] **Step 4: Commit**
 
   ```bash
   git add internal/controller/logicplatform_controller.go

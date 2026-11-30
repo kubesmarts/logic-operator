@@ -15,7 +15,7 @@
 - Module path: `github.com/kubesmarts/logic-operator/workflow-gateway`
 - All integration files must carry `//go:build integration` tag
 - No license/copyright headers on new files (automated script adds them)
-- **Commit policy (project rule):** Do NOT run `git commit` without the user's exact phrase `APPROVED: commit`
+- Follow the repository [Git workflow rules](../AGENTS.md#git-workflow-rules).
 - Host port 8080 must be free to run the test suite
 
 ## Review Focus
@@ -648,7 +648,7 @@ git diff --staged | head -100
 ```
 
 - [ ] **Step 4: Wait for user approval**
-**MUST receive exact phrase: `APPROVED: commit`**
+Use the approval already given for this work, or ask if needed.
 
 - [ ] **Step 5: Commit (only after approval)**
 ```bash

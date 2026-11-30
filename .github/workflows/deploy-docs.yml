@@ -27,21 +27,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: docs/antora/package-lock.json
-
-      - name: Install Antora
-        working-directory: docs/antora
-        run: npm ci
-
-      - name: Build Docs
-        working-directory: docs/antora
-        run: npm run build
-
+      - uses: kubesmarts/logic-agents/.github/actions/build-antora@71e652e0ceb2d8165f52fe6e5ca1d684ac288416
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
