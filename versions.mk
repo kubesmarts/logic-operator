@@ -18,4 +18,4 @@ QUARKUS_FLOW_RUNNER_VERSION ?= 1.4.0
 # (synced by `make sync-configs`). Bump it together with the versions above on
 # each release. Use `main` only to test unreleased logic-apps changes.
 LOGIC_APPS_REPO ?= https://github.com/kubesmarts/logic-apps
-LOGIC_APPS_REF ?= v2.0.0-Alpha4
+LOGIC_APPS_REF ?= main
