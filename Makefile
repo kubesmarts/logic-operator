@@ -246,6 +246,9 @@ setup-test-e2e: manifests generate fmt vet ## Set up complete E2E test infrastru
 	@echo "Loading logic-data-index image for E2E tests..."
 	@docker image inspect $(DATA_INDEX_IMG) >/dev/null 2>&1 || docker pull $(DATA_INDEX_IMG)
 	tools/load-kind-image.sh "$(KIND_CLUSTER)" "$(DATA_INDEX_IMG)" "$(KIND)"
+	@echo "Loading logic-db-migrator image for E2E tests..."
+	@docker image inspect $(DB_MIGRATOR_IMG) >/dev/null 2>&1 || docker pull $(DB_MIGRATOR_IMG)
+	tools/load-kind-image.sh "$(KIND_CLUSTER)" "$(DB_MIGRATOR_IMG)" "$(KIND)"
 	@echo "Loading Vector image for E2E tests..."
 	@docker image inspect $(VECTOR_IMG) >/dev/null 2>&1 || docker pull $(VECTOR_IMG)
 	tools/load-kind-image.sh "$(KIND_CLUSTER)" "$(VECTOR_IMG)" "$(KIND)"
@@ -287,6 +290,9 @@ test-e2e: ## Run all E2E tests (requires setup-test-e2e to be run first)
 test-e2e-platform: ## Run ClusterLogicPlatform E2E tests
 	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" ./test/e2e/ -v -ginkgo.v -ginkgo.focus="ClusterLogicPlatform"
 
+test-e2e-dbmigration: ## Run schema migration Job E2E tests
+	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" ./test/e2e/ -v -ginkgo.v -ginkgo.focus="schema migration Jobs"
+
 test-e2e-runtime: ## Run LogicFlowRuntime E2E tests
 	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" ./test/e2e/ -v -ginkgo.v -ginkgo.focus="LogicFlowRuntime"
 
@@ -323,6 +329,7 @@ QUARKUS_FLOW_RUNNER_IMG ?= $(QUARKUS_FLOW_RUNNER_STANDARD_IMG)
 POSTGRES_VERSION ?= 16-alpine
 POSTGRES_IMG ?= postgres:$(POSTGRES_VERSION)
 DATA_INDEX_IMG ?= quay.io/kubesmarts/logic-data-index:$(DATA_INDEX_VERSION)
+DB_MIGRATOR_IMG ?= quay.io/kubesmarts/logic-db-migrator:$(DB_MIGRATOR_VERSION)
 VECTOR_IMG ?= timberio/vector:0.54.0-distroless-libc
 
 .PHONY: kind-create
