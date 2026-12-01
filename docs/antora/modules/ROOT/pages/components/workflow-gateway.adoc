@@ -33,10 +33,42 @@ Gateway API traffic policy. When there is no matching service URL, it uses
 (the Service forwards to runner port 8080).
 
 Asynchronous execution returns the runner's accepted response and records an in-memory mapping
-from the returned instance ID to the runner's lease/application identity. Suspend, resume, and
-cancel requests use that mapping to resolve the current lease holder and call the pod directly on
-port 8080. If the mapping or lease holder is unavailable, the gateway falls back to the workflow's
-runtime Service.
+from the returned instance ID to the runner's lease/application identity. Synchronous execution
+calls the runner's `/sync` endpoint, which returns the workflow output directly. The gateway does
+not forward client query parameters to the runner.
+
+Suspend, resume, and cancel requests resolve the owning pod in this order:
+
+. The in-memory instance mapping.
+. On a cache miss, the runner's discovery endpoint
+  (`GET /q/flow/\{namespace}/\{name}/\{version}/discovery/\{instanceId}`), which returns the
+  `applicationId` of the runner holding the instance. The gateway caches the answer. When the
+  request omits the version, the gateway tries each known version of the workflow.
+. If neither yields a pod, the gateway falls back to the workflow's runtime Service.
+
+When the runner is unreachable, or answers 404 for an instance operation, the gateway asks Data
+Index for the instance state:
+
+[cols="2,1,3"]
+|===
+|Data Index state |Response |Notes
+
+|`COMPLETED`, `FAULTED`, `CANCELLED`
+|`405`
+|Body contains the instance metadata. `Allow: GET`.
+
+|`RUNNING`, `WAITING`, `SUSPENDED`, `PENDING`, runner unreachable
+|`503`
+|The runner may be restarting; durable instances are recovered by another pod.
+
+|Not found
+|`404`
+|
+
+|Data Index unavailable
+|Runner response, or `502` if unreachable
+|
+|===
 
 Each gateway pod has a default `20Mi` budget for instance mappings. The gateway charges
 the byte lengths of the instance ID and lease ID plus an estimated 128 bytes of overhead per
@@ -194,8 +226,8 @@ workflows are reachable.
 * **Keep gateway `maxReplicas` at 1.** Async instance-to-lease mappings live in process memory.
   Multiple replicas do not share this state, and a process restart loses its mappings. HPA is
   supported for now only with `maxReplicas: 1`; broader scaling requires shared runtime state.
-* **Instance operations can fall back to the Service.** When the instance mapping or lease holder
-  cannot be resolved, the gateway routes to the runtime Service. With multiple runtime replicas,
+* **Instance operations can fall back to the Service.** When neither the instance mapping nor
+  runner discovery resolves a lease holder, the gateway routes to the runtime Service. With multiple runtime replicas,
   that fallback may not select the pod holding an in-memory instance. Durable runtime persistence
   and leases improve recovery, but the gateway's own mapping is still local to its process.
 * **Instance queries require Data Index.** Definition discovery and workflow execution do not;

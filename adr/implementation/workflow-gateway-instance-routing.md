@@ -86,3 +86,9 @@ Workflow runtimes (quarkus-flow) hold workflow-instance state in memory, partiti
 - Dedicated gateway authentication/authorization design
 - OpenTelemetry implementation on the gateway path (file an issue in logic-operator)
 - Scale-down orphan recovery semantics
+
+## Update: runner discovery and stale-instance handling (Quarkus Flow 1.4.0)
+
+- **Discovery on cache miss:** when the in-memory `instanceId -> leaseId` mapping misses (restart, eviction, another gateway replica), the resolver calls the runtime's `GET /q/flow/{namespace}/{name}/{version}/discovery/{instanceId}` endpoint, caches the returned `applicationId`, and routes to the owning pod. If the request omits the version, each known version is tried and the discovered version is used for the runner path so the runner's "latest" lookup is not applied to an older instance. Discovery errors and 404s fall through to Service routing.
+- **Stale instances (#40):** if the pod is unreachable, or the runner answers 404 to suspend/resume/cancel, the gateway queries Data Index. Terminated instances return `405` with metadata, active ones return `503`, unknown ones `404`. Without Data Index the original outcome stands (`502` for unreachable).
+- **Execution contract:** the gateway no longer sends the deprecated `wait` query parameter. Async calls rely on the 1.4.0 default (`202`); sync calls use `/sync`, which returns the workflow output directly. Client query strings are not forwarded.

@@ -214,12 +214,12 @@ Once the waiting period ends, the workflow execution finishes and the instance i
 
 [source,bash]
 ----
-curl -X POST http://sleepy.lvh.me/q/flow/exec/logic-platform/sleepy-workflow/1.0.0?wait=true \
+curl -X POST http://sleepy.lvh.me/q/flow/exec/logic-platform/sleepy-workflow/1.0.0/sync \
   -H "Content-Type: application/json" \
   -d '{"name": "durable-test"}'
 ----
 
-The POST request blocks until the workflow finishes, then returns the execution result along with the workflow identifiers.
+The POST request blocks until the workflow finishes, then returns the workflow output.
 
 The workflow instance is persisted in the database throughout the 30-second waiting period.
 Once the waiting period ends, the workflow execution finishes and the instance is removed from the database.
@@ -227,16 +227,9 @@ Once the waiting period ends, the workflow execution finishes and the instance i
 [source,json]
 ----
 {
-  "workflowApplicationId": "flow-pool-member-hello-runtime-01",
-  "instanceId": "01M7WEPGRM279R6GYP041PJ6VC",
-  "status": "COMPLETED",
-  "startedAt": "2026-11-20T12:25:30.132960265Z",
-  "completedAt": "2026-11-20T12:26:00.170620534Z",
-  "workflowOutput": {
-    "name": "durable-test",
-    "greet-message": "Hello, durable-test! Sleeping for 30s...",
-    "wakeup-message": "Done! durable-test woke up after sleeping."
-  }
+  "name": "durable-test",
+  "greet-message": "Hello, durable-test! Sleeping for 30s...",
+  "wakeup-message": "Done! durable-test woke up after sleeping."
 }
 ----
 

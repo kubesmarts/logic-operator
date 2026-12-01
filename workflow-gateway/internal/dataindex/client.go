@@ -25,6 +25,15 @@ type WorkflowInstance struct {
 	EndedAt   *time.Time `json:"endedAt,omitempty"`
 }
 
+// IsTerminal reports whether the instance has finished and can no longer be controlled.
+func (i WorkflowInstance) IsTerminal() bool {
+	switch i.Status {
+	case "COMPLETED", "FAULTED", "CANCELLED":
+		return true
+	}
+	return false
+}
+
 type InstanceFilter struct {
 	Namespace string
 	Name      string

@@ -43,6 +43,20 @@ func (s *ExecutionEndpointStore) LookupLatest(namespace, name string) (URL, bool
 	return "", false
 }
 
+// Versions returns the sorted versions registered for namespace+name.
+func (s *ExecutionEndpointStore) Versions(namespace, name string) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var versions []string
+	for key := range s.endpoints {
+		if key.Namespace == namespace && key.Name == name {
+			versions = append(versions, key.Version)
+		}
+	}
+	sort.Strings(versions)
+	return versions
+}
+
 // Snapshot returns a copy of the current execution endpoint table as a sorted slice.
 // The slice is a copy; mutating it does not affect the store.
 func (s *ExecutionEndpointStore) Snapshot() []ExecutionEndpoint {

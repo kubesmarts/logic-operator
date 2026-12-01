@@ -87,7 +87,7 @@ func TestResolveInstance_CachedAndPodFound(t *testing.T) {
 	// Cache the instance
 	resolver.CacheInstance("instance-1", "default/my-lease")
 
-	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "instance-1")
+	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "", "instance-1")
 	require.NoError(t, err)
 	assert.Equal(t, URL("http://pod-abc123:8080"), dest.URL)
 	assert.Equal(t, DestinationPod, dest.Kind)
@@ -102,7 +102,7 @@ func TestResolveInstance_NotCached_FallsBackToService(t *testing.T) {
 	key := internal.WorkflowKey{Namespace: "default", Name: "hello", Version: "1.0"}
 	endpoints.Replace(map[internal.WorkflowKey]URL{key: "https://hello.example.com"})
 
-	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "unknown-instance")
+	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "", "unknown-instance")
 	require.NoError(t, err)
 	assert.Equal(t, URL("https://hello.example.com"), dest.URL)
 	assert.Equal(t, DestinationService, dest.Kind)
@@ -120,7 +120,7 @@ func TestResolveInstance_PodLookupReturnsNotFound_FallsBackToService(t *testing.
 	// Cache the instance with a lease, but the pod won't be found
 	resolver.CacheInstance("instance-1", "default/my-lease")
 
-	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "instance-1")
+	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "", "instance-1")
 	require.NoError(t, err)
 	assert.Equal(t, URL("https://hello.example.com"), dest.URL)
 	assert.Equal(t, DestinationService, dest.Kind)
@@ -132,7 +132,7 @@ func TestResolveInstance_NoServiceEndpoint_ReturnsError(t *testing.T) {
 	pods := newFakePodResolver(nil)
 	resolver := NewResolver(endpoints, instances, pods)
 
-	dest, err := resolver.ResolveInstance(context.Background(), "default", "missing", "unknown-instance")
+	dest, err := resolver.ResolveInstance(context.Background(), "default", "missing", "", "unknown-instance")
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, ErrWorkflowNotFound))
 	assert.Empty(t, dest.URL)
@@ -171,4 +171,95 @@ func TestUpdateAndSnapshotExecutionEndpoints(t *testing.T) {
 	// Snapshot is sorted
 	assert.Equal(t, "a", snap[0].Name)
 	assert.Equal(t, "b", snap[1].Name)
+}
+
+// fakeLocator is a test implementation of InstanceLocator.
+type fakeLocator struct {
+	apps  map[string]string // version/instanceID -> applicationID
+	err   error
+	calls []string
+}
+
+func (f *fakeLocator) Locate(_ context.Context, _ URL, _, _, version, instanceID string) (string, bool, error) {
+	f.calls = append(f.calls, version+"/"+instanceID)
+	if f.err != nil {
+		return "", false, f.err
+	}
+	app, ok := f.apps[version+"/"+instanceID]
+	return app, ok, nil
+}
+
+func newDiscoveryResolver(pods map[string]string, locator InstanceLocator, versions ...string) (*Resolver, *InstanceStore) {
+	endpoints := map[internal.WorkflowKey]URL{}
+	for _, v := range versions {
+		endpoints[internal.WorkflowKey{Namespace: "default", Name: "hello", Version: v}] = "http://hello.default"
+	}
+	instances := NewInstanceStore()
+	resolver := NewResolver(NewExecutionEndpointStore(), instances, newFakePodResolver(pods), WithInstanceLocator(locator))
+	resolver.UpdateExecutionEndpoints(endpoints)
+	return resolver, instances
+}
+
+func TestResolveInstance_CacheMiss_DiscoveryRoutesToPodAndCaches(t *testing.T) {
+	locator := &fakeLocator{apps: map[string]string{"1.0/instance-1": "app-1"}}
+	resolver, instances := newDiscoveryResolver(map[string]string{"app-1": "pod-abc"}, locator, "1.0")
+
+	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "1.0", "instance-1")
+	require.NoError(t, err)
+	assert.Equal(t, Destination{URL: "http://pod-abc:8080", Kind: DestinationPod, Version: "1.0"}, dest)
+
+	cached, ok := instances.Lookup("instance-1")
+	require.True(t, ok)
+	assert.Equal(t, "app-1", cached)
+}
+
+func TestResolveInstance_CacheHit_SkipsDiscovery(t *testing.T) {
+	locator := &fakeLocator{}
+	resolver, _ := newDiscoveryResolver(map[string]string{"app-1": "pod-abc"}, locator, "1.0")
+	resolver.CacheInstance("instance-1", "app-1")
+
+	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "1.0", "instance-1")
+	require.NoError(t, err)
+	assert.Equal(t, DestinationPod, dest.Kind)
+	assert.Empty(t, locator.calls)
+}
+
+func TestResolveInstance_NoVersion_DiscoveryFindsOlderVersion(t *testing.T) {
+	locator := &fakeLocator{apps: map[string]string{"1.0/instance-1": "app-1"}}
+	resolver, _ := newDiscoveryResolver(map[string]string{"app-1": "pod-abc"}, locator, "1.0", "2.0")
+
+	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "", "instance-1")
+	require.NoError(t, err)
+	assert.Equal(t, DestinationPod, dest.Kind)
+	assert.Equal(t, "1.0", dest.Version, "runner must be addressed with the discovered version, not latest")
+	assert.Equal(t, []string{"1.0/instance-1"}, locator.calls)
+}
+
+func TestResolveInstance_DiscoveryNotFound_FallsBackToService(t *testing.T) {
+	locator := &fakeLocator{}
+	resolver, instances := newDiscoveryResolver(nil, locator, "1.0")
+
+	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "1.0", "instance-1")
+	require.NoError(t, err)
+	assert.Equal(t, Destination{URL: "http://hello.default", Kind: DestinationService, Version: "1.0"}, dest)
+	_, cached := instances.Lookup("instance-1")
+	assert.False(t, cached)
+}
+
+func TestResolveInstance_DiscoveryError_FallsBackToService(t *testing.T) {
+	locator := &fakeLocator{err: errors.New("boom")}
+	resolver, _ := newDiscoveryResolver(nil, locator, "1.0")
+
+	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "1.0", "instance-1")
+	require.NoError(t, err)
+	assert.Equal(t, DestinationService, dest.Kind)
+}
+
+func TestResolveInstance_DiscoveredLeaseWithoutPod_FallsBackToService(t *testing.T) {
+	locator := &fakeLocator{apps: map[string]string{"1.0/instance-1": "app-1"}}
+	resolver, _ := newDiscoveryResolver(nil, locator, "1.0")
+
+	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "1.0", "instance-1")
+	require.NoError(t, err)
+	assert.Equal(t, DestinationService, dest.Kind)
 }

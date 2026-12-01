@@ -30,19 +30,23 @@ func mockUpstreamServer() *httptest.Server {
 		w.Header().Set("Content-Type", "application/json")
 		path := r.URL.Path
 
-		// Exec endpoints: /q/flow/exec/{namespace}/{name} or /q/flow/exec/{namespace}/{name}/{version}
+		// Async exec (Quarkus Flow 1.4+ defaults to async; the deprecated wait param is never sent).
 		if (path == "/q/flow/exec/demo/hello" || path == "/q/flow/exec/demo/hello/1.0.0") && r.Method == http.MethodPost {
-			// Async execution endpoint
-			if r.URL.Query().Get("wait") == "false" {
-				w.WriteHeader(http.StatusAccepted)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{
-					"workflowApplicationId": "test-pod",
-					"instanceId":            "test-instance-123",
-					"status":                "RUNNING",
-				})
+			if r.URL.Query().Has("wait") {
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			// Sync execution
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"workflowApplicationId": "test-pod",
+				"instanceId":            "test-instance-123",
+				"status":                "RUNNING",
+			})
+			return
+		}
+
+		// Sync exec: dedicated /sync path.
+		if (path == "/q/flow/exec/demo/hello/sync" || path == "/q/flow/exec/demo/hello/1.0.0/sync") && r.Method == http.MethodPost {
 			w.WriteHeader(http.StatusOK)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"result": "workflow output",

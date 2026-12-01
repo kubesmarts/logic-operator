@@ -20,10 +20,10 @@ func TestInstanceCacheEvictionFallsBackToService(t *testing.T) {
 	_, found := store.Lookup("a")
 	require.True(t, found)
 	store.Set("c", "lease")
-	dest, err := resolver.ResolveInstance(t.Context(), "ns", "flow", "a")
+	dest, err := resolver.ResolveInstance(t.Context(), "ns", "flow", "", "a")
 	require.NoError(t, err)
 	require.Equal(t, DestinationPod, dest.Kind)
-	dest, err = resolver.ResolveInstance(t.Context(), "ns", "flow", "b")
+	dest, err = resolver.ResolveInstance(t.Context(), "ns", "flow", "", "b")
 	require.NoError(t, err)
 	require.Equal(t, Destination{URL: "http://service", Kind: DestinationService}, dest)
 }
