@@ -588,7 +588,7 @@ spec:
 			curlPodName := "curl-mv-v2"
 			definitionURL := fmt.Sprintf("http://%s.%s.svc:80/q/flow/definitions/%s/payment/1.1.0",
 				mvRuntimeName, namespace, namespace)
-			v2URL := fmt.Sprintf("http://%s.%s.svc:80/q/flow/exec/%s/payment/1.1.0?wait=true",
+			v2URL := fmt.Sprintf("http://%s.%s.svc:80/q/flow/exec/%s/payment/1.1.0/sync",
 				mvRuntimeName, namespace, namespace)
 			_, err = utils.RunCurlPod(curlPodName, namespace,
 				"curl -sS --fail --retry 30 --retry-delay 2 --retry-all-errors --max-time 5 '"+definitionURL+"' -o /dev/null && "+
@@ -609,7 +609,6 @@ spec:
 			Expect(err).NotTo(HaveOccurred())
 			Expect(curlPhase).To(Equal("Succeeded"), "curl pod failed; response/log output: %s", out)
 			Expect(out).To(ContainSubstring("HTTP_STATUS:200"), "v2 request response: %s", out)
-			Expect(out).To(ContainSubstring("COMPLETED"))
 
 			By("verifying runtime still has v2 definition loaded")
 			Eventually(func(g Gomega) {

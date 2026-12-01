@@ -348,7 +348,7 @@ func TestE2EAsyncExecuteAndInstanceCaching(t *testing.T) {
 	// Mock runner server
 	runnerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/q/flow/exec/default/workflow" && r.URL.Query().Get("wait") == "false" {
+		if r.URL.Path == "/q/flow/exec/default/workflow" && !r.URL.Query().Has("wait") {
 			// Async execute: return 202 with instanceId and pod name
 			w.WriteHeader(http.StatusAccepted)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{

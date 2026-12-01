@@ -23,6 +23,25 @@ type WorkflowInstance struct {
 	Status    string     `json:"status"`
 	StartedAt *time.Time `json:"startedAt,omitempty"`
 	EndedAt   *time.Time `json:"endedAt,omitempty"`
+	// Error is the fault detail of a FAULTED instance. Only GetInstance fetches it.
+	Error *InstanceError `json:"error,omitempty"`
+}
+
+// InstanceError is the fault detail Data Index records for a failed instance.
+type InstanceError struct {
+	Type   string `json:"type,omitempty"`
+	Title  string `json:"title,omitempty"`
+	Status int    `json:"status,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// IsTerminal reports whether the instance has finished and can no longer be controlled.
+func (i WorkflowInstance) IsTerminal() bool {
+	switch i.Status {
+	case "COMPLETED", "FAULTED", "CANCELLED":
+		return true
+	}
+	return false
 }
 
 type InstanceFilter struct {
@@ -118,6 +137,7 @@ const listQuery = `query ListInstances($filter: WorkflowInstanceFilterInput) {
 const getQuery = `query GetInstance($id: String!) {
   getWorkflowInstance(id: $id) {
     id namespace name version status startedAt endedAt
+    error { type title status detail }
   }
 }`
 

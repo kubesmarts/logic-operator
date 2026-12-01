@@ -137,8 +137,7 @@ paths:
               schema:
                 type: array
                 items:
-                  type: object
-                  additionalProperties: true
+                  $ref: "#/components/schemas/WorkflowInstance"
         "503":
           description: Data Index is unavailable or has not been discovered
           content:
@@ -161,8 +160,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
+                $ref: "#/components/schemas/WorkflowInstance"
         "404":
           $ref: "#/components/responses/NotFound"
         "503":
@@ -296,8 +294,12 @@ paths:
           description: Response from the runtime
         "404":
           $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/InstanceTerminated"
         "502":
           $ref: "#/components/responses/UpstreamError"
+        "503":
+          $ref: "#/components/responses/InstanceRunnerUnavailable"
 
   /runtime/{namespace}/{name}/instance/{id}/resume:
     post:
@@ -313,8 +315,12 @@ paths:
           description: Response from the runtime
         "404":
           $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/InstanceTerminated"
         "502":
           $ref: "#/components/responses/UpstreamError"
+        "503":
+          $ref: "#/components/responses/InstanceRunnerUnavailable"
 
   /runtime/{namespace}/{name}/instance/{id}/cancel:
     post:
@@ -330,8 +336,12 @@ paths:
           description: Response from the runtime
         "404":
           $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/InstanceTerminated"
         "502":
           $ref: "#/components/responses/UpstreamError"
+        "503":
+          $ref: "#/components/responses/InstanceRunnerUnavailable"
 
   /runtime/{namespace}/{name}/{version}/instance/{id}/suspend:
     post:
@@ -348,8 +358,12 @@ paths:
           description: Response from the runtime
         "404":
           $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/InstanceTerminated"
         "502":
           $ref: "#/components/responses/UpstreamError"
+        "503":
+          $ref: "#/components/responses/InstanceRunnerUnavailable"
 
   /runtime/{namespace}/{name}/{version}/instance/{id}/resume:
     post:
@@ -366,8 +380,12 @@ paths:
           description: Response from the runtime
         "404":
           $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/InstanceTerminated"
         "502":
           $ref: "#/components/responses/UpstreamError"
+        "503":
+          $ref: "#/components/responses/InstanceRunnerUnavailable"
 
   /runtime/{namespace}/{name}/{version}/instance/{id}/cancel:
     post:
@@ -384,8 +402,12 @@ paths:
           description: Response from the runtime
         "404":
           $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/InstanceTerminated"
         "502":
           $ref: "#/components/responses/UpstreamError"
+        "503":
+          $ref: "#/components/responses/InstanceRunnerUnavailable"
 
 components:
   parameters:
@@ -526,6 +548,49 @@ components:
         error:
           type: string
 
+    WorkflowInstance:
+      type: object
+      description: Workflow instance state as reported by Data Index
+      properties:
+        id:
+          type: string
+        namespace:
+          type: string
+        name:
+          type: string
+        version:
+          type: string
+        status:
+          type: string
+          description: e.g. RUNNING, WAITING, SUSPENDED, PENDING, COMPLETED, FAULTED, CANCELLED
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+        error:
+          type: object
+          description: Fault detail of a FAULTED instance. Returned by GET /instances/{id} and in 405 bodies, not in lists.
+          properties:
+            type:
+              type: string
+            title:
+              type: string
+            status:
+              type: integer
+            detail:
+              type: string
+
+    StaleInstanceResponse:
+      type: object
+      required: [error, instance]
+      properties:
+        error:
+          type: string
+        instance:
+          $ref: "#/components/schemas/WorkflowInstance"
+
   responses:
     NotFound:
       description: Workflow or instance not found
@@ -533,6 +598,27 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    InstanceTerminated:
+      description: >
+        The instance already terminated (COMPLETED, FAULTED or CANCELLED) and can no longer be
+        controlled. Returned with an `Allow: GET` header.
+      headers:
+        Allow:
+          schema:
+            type: string
+            example: GET
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/StaleInstanceResponse"
+    InstanceRunnerUnavailable:
+      description: >
+        The runner holding the instance is unreachable or no longer knows it, but Data Index
+        reports the instance as still active. It may be recovering; retry later.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/StaleInstanceResponse"
     UpstreamError:
       description: Upstream service error
       content:

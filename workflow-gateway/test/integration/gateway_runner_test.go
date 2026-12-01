@@ -126,10 +126,8 @@ func TestRunner_SyncExecute_HelloWorld(t *testing.T) {
 	var result map[string]interface{}
 	require.NoError(t, json.Unmarshal(body, &result), "response must be valid JSON")
 
-	// The runner nests the flow result under workflowOutput, not at top level.
-	output, ok := result["workflowOutput"].(map[string]interface{})
-	require.True(t, ok, "response must contain workflowOutput object; got: %s", string(body))
-	assert.Equal(t, "Hello, Alice!", output["message"], "workflowOutput.message should greet Alice")
+	// Since Quarkus Flow 1.4.0, /sync returns the workflow output directly.
+	assert.Equal(t, "Hello, Alice!", result["message"], "output.message should greet Alice; got: %s", string(body))
 }
 
 func TestRunner_AsyncExecute_Sleepy(t *testing.T) {

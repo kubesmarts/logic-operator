@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -267,12 +268,13 @@ func (s *Server) resolveWorkflow(w http.ResponseWriter, r *http.Request) (routin
 	return "", false
 }
 
-// resolveInstance resolves the destination for an instance operation, trying
-// lease->pod routing with a fallback to service routing.
+// resolveInstance resolves the destination for an instance operation: instance
+// cache, then runner discovery, then lease->pod, falling back to service routing.
 func (s *Server) resolveInstance(w http.ResponseWriter, r *http.Request) (routing.Destination, bool) {
-	ns, name, _ := workflowParams(r)
+	ns, name, version := workflowParams(r)
 	id := instanceID(r)
-	dest, err := s.resolver.ResolveInstance(r.Context(), ns, name, id)
+	ctx := routing.WithAuthorization(r.Context(), r.Header.Get("Authorization"))
+	dest, err := s.resolver.ResolveInstance(ctx, ns, name, version, id)
 	if err != nil {
 		workflowNotFound(w)
 		return routing.Destination{}, false
@@ -283,22 +285,107 @@ func (s *Server) resolveInstance(w http.ResponseWriter, r *http.Request) (routin
 // proxyInstanceOperation proxies an instance operation (suspend/resume/cancel) to its resolved destination.
 // Gateway path: /v1/runtime/{namespace}/{name}[/{version}]/instance/{id}/{operation}
 // Runner path: /q/flow/exec/{namespace}/{name}[/{version}]/{id}/{operation}
+//
+// When the runner is unreachable, or no longer knows the instance, the Data Index
+// decides the response: terminated instances return 405 with metadata, active ones
+// return 503, and unknown ones return 404.
 func (s *Server) proxyInstanceOperation(w http.ResponseWriter, r *http.Request, dest routing.Destination) {
 	target, err := url.Parse(string(dest.URL))
 	if err != nil {
 		http.Error(w, "invalid destination URL", http.StatusInternalServerError)
 		return
 	}
-	ns, name, version := workflowParams(r)
+	ns, name, _ := workflowParams(r)
 	id := instanceID(r)
 
 	// Extract operation (suspend/resume/cancel) from request URL
 	parts := strings.Split(r.URL.Path, "/")
 	operation := parts[len(parts)-1]
 
-	runnerPath := constructRunnerPath(ns, name, version, id, operation)
+	runnerPath := constructRunnerPath(ns, name, dest.Version, id, operation)
 	proxy := newReverseProxy(target, runnerPath)
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		// The runner only controls active instances, so 404 may mean it finished.
+		if resp.StatusCode != http.StatusNotFound {
+			return nil
+		}
+		if status, body, ok := s.staleInstanceResponse(r.Context(), id, runnerUnknownInstance); ok {
+			replaceResponse(resp, status, body)
+		}
+		return nil
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		logf.FromContext(r.Context()).WithName("server").Info("runner unreachable for instance operation", "instanceId", id, "error", err.Error())
+		if status, body, ok := s.staleInstanceResponse(r.Context(), id, runnerUnreachable); ok {
+			writeJSONBody(w, status, body)
+			return
+		}
+		w.WriteHeader(http.StatusBadGateway)
+	}
 	proxy.ServeHTTP(w, r)
+}
+
+// runnerFailure describes why the runner could not apply an instance operation.
+type runnerFailure int
+
+const (
+	runnerUnreachable     runnerFailure = iota // connection error or timeout
+	runnerUnknownInstance                      // runner answered 404
+)
+
+// staleInstanceResponse maps the Data Index state of an instance to the response
+// for an operation the runner could not apply. ok is false only when the Data
+// Index is unavailable, so the original outcome stands.
+//
+// The cached instance->lease mapping is dropped whenever it is known to be wrong
+// (terminated, unknown, or the runner no longer knows the instance). It is kept
+// when the runner is merely unreachable: the lease stays valid and resolves to
+// the new pod once the instance fails over.
+func (s *Server) staleInstanceResponse(ctx context.Context, id string, failure runnerFailure) (status int, body []byte, ok bool) {
+	if s.diClient == nil {
+		return 0, nil, false
+	}
+	inst, err := s.diClient.GetInstance(ctx, id)
+	switch {
+	case errors.Is(err, dataindex.ErrInstanceNotFound):
+		s.resolver.RemoveInstance(id)
+		body, _ = json.Marshal(map[string]string{"error": "instance not found"})
+		return http.StatusNotFound, body, true
+	case err != nil:
+		return 0, nil, false
+	case inst.IsTerminal():
+		s.resolver.RemoveInstance(id)
+		body, _ = json.Marshal(map[string]any{"error": "instance already terminated", "instance": inst})
+		return http.StatusMethodNotAllowed, body, true
+	case failure == runnerUnreachable:
+		body, _ = json.Marshal(map[string]any{"error": "runner unreachable; instance is still active and may be recovering", "instance": inst})
+		return http.StatusServiceUnavailable, body, true
+	default:
+		s.resolver.RemoveInstance(id)
+		body, _ = json.Marshal(map[string]any{"error": "runner does not know the instance; it is still active and may be recovering", "instance": inst})
+		return http.StatusServiceUnavailable, body, true
+	}
+}
+
+func replaceResponse(resp *http.Response, status int, body []byte) {
+	_ = resp.Body.Close()
+	resp.StatusCode = status
+	resp.Status = strconv.Itoa(status) + " " + http.StatusText(status)
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	resp.ContentLength = int64(len(body))
+	resp.Header = http.Header{"Content-Type": {"application/json"}}
+	if status == http.StatusMethodNotAllowed {
+		resp.Header.Set("Allow", http.MethodGet)
+	}
+}
+
+func writeJSONBody(w http.ResponseWriter, status int, body []byte) {
+	w.Header().Set("Content-Type", "application/json")
+	if status == http.StatusMethodNotAllowed {
+		w.Header().Set("Allow", http.MethodGet)
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
 }
 
 // executeAsyncHandler proxies async workflow execution to the runner and caches the instance.
@@ -316,7 +403,7 @@ func (s *Server) executeAsyncHandler(w http.ResponseWriter, r *http.Request) {
 	ns, name, version := workflowParams(r)
 
 	runnerPath := constructRunnerPath(ns, name, version)
-	proxy := newReverseProxyWithQuery(target, runnerPath, "wait=false")
+	proxy := newReverseProxy(target, runnerPath)
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		if resp.StatusCode == http.StatusAccepted {
 			// Parse response to extract instanceId and workflowApplicationId (pod name)
@@ -338,8 +425,8 @@ func (s *Server) executeAsyncHandler(w http.ResponseWriter, r *http.Request) {
 	proxy.ServeHTTP(w, r)
 }
 
-// executeSyncHandler proxies sync workflow execution to the runner.
-// Returns 200 OK with workflow output. No caching needed (instance is transient).
+// executeSyncHandler proxies sync workflow execution to the runner's /sync endpoint.
+// Returns 200 OK with the workflow output. No caching needed (instance is transient).
 func (s *Server) executeSyncHandler(w http.ResponseWriter, r *http.Request) {
 	execURL, ok := s.resolveWorkflow(w, r)
 	if !ok {
@@ -352,8 +439,8 @@ func (s *Server) executeSyncHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	ns, name, version := workflowParams(r)
 
-	runnerPath := constructRunnerPath(ns, name, version)
-	proxy := newReverseProxyWithQuery(target, runnerPath, "wait=true")
+	runnerPath := constructRunnerPath(ns, name, version, "sync")
+	proxy := newReverseProxy(target, runnerPath)
 	proxy.ServeHTTP(w, r)
 }
 
@@ -378,25 +465,15 @@ func constructRunnerPath(namespace, name, version string, parts ...string) strin
 	return path.String()
 }
 
-// newReverseProxy creates a reverse proxy with path rewriting and no Director to avoid deprecation.
+// newReverseProxy creates a reverse proxy with path rewriting and no Director to
+// avoid deprecation. The client query string is dropped so callers cannot reach
+// runner options such as the deprecated wait parameter.
 func newReverseProxy(target *url.URL, rewritePath string) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(target)
 			r.Out.URL.Path = rewritePath
-			r.Out.RequestURI = ""
-			r.Out.Host = target.Host
-		},
-	}
-}
-
-// newReverseProxyWithQuery creates a reverse proxy with path and query rewriting.
-func newReverseProxyWithQuery(target *url.URL, rewritePath, query string) *httputil.ReverseProxy {
-	return &httputil.ReverseProxy{
-		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(target)
-			r.Out.URL.Path = rewritePath
-			r.Out.URL.RawQuery = query
+			r.Out.URL.RawQuery = ""
 			r.Out.RequestURI = ""
 			r.Out.Host = target.Host
 		},
