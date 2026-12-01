@@ -55,11 +55,11 @@ Index for the instance state:
 
 |`COMPLETED`, `FAULTED`, `CANCELLED`
 |`405`
-|Body contains the instance metadata. `Allow: GET`.
+|Body contains the instance metadata, including the fault detail for `FAULTED`. `Allow: GET`.
 
-|`RUNNING`, `WAITING`, `SUSPENDED`, `PENDING`, runner unreachable
+|`RUNNING`, `WAITING`, `SUSPENDED`, `PENDING`
 |`503`
-|The runner may be restarting; durable instances are recovered by another pod.
+|The runner is unreachable or no longer knows the instance; durable instances are recovered by another pod.
 
 |Not found
 |`404`
@@ -69,6 +69,12 @@ Index for the instance state:
 |Runner response, or `502` if unreachable
 |
 |===
+
+The gateway drops its cached instance mapping when it is known to be wrong: the instance terminated,
+is unknown to Data Index, or the runner no longer knows it. The mapping is kept while the runner is
+merely unreachable, because the lease resolves to the new pod once the instance fails over.
+Discovery shares a single 3-second budget across all probed versions and asks each version's own
+runtime, so an unavailable runner cannot stall the request.
 
 Each gateway pod has a default `20Mi` budget for instance mappings. The gateway charges
 the byte lengths of the instance ID and lease ID plus an estimated 128 bytes of overhead per

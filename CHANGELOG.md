@@ -15,6 +15,6 @@
 
 ### Fixed
 
-- Workflow Gateway instance operations return 405 for terminated instances, 503 for active instances on an unreachable runner, and 404 for unknown instances, using Data Index state (#40).
+- Workflow Gateway instance operations return 405 (with fault detail) for terminated instances, 503 for active instances the runner cannot reach or no longer knows, and 404 for unknown instances, using Data Index state (#40).
 
 ### Security

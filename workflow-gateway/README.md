@@ -19,7 +19,7 @@ Async execution stores an in-memory instance-to-lease identity mapping. Suspend,
 resolve the current lease holder from that mapping, or on a cache miss from the runner discovery
 endpoint, and call the runner pod on port 8080; if neither is available, the gateway falls back to
 the runtime Service. When the runner is unreachable or no longer knows the instance, Data Index
-decides the response: 405 for terminated instances, 503 for active ones, 404 for unknown ones.
+decides the response: 405 for terminated instances (with fault detail when FAULTED), 503 for active ones, 404 for unknown ones.
 Sync execution uses the runner's `/sync` endpoint. Keep the gateway at one replica until
 this state is shared across replicas. An HPA may be used with `maxReplicas: 1`.
 

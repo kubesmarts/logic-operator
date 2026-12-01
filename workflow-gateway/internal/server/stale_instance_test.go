@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -29,9 +30,14 @@ func dataIndexReturning(t *testing.T, instance map[string]any) *dataindex.Client
 	return dataindex.NewClient(store)
 }
 
+// noPods reports every lease as having no holder, so cached instances fall through to the Service.
+type noPods struct{}
+
+func (noPods) PodFor(context.Context, string, string) (string, bool, error) { return "", false, nil }
+
 // staleTestServer routes demo/hello/1.0.0 to runnerURL and uses di as Data Index client.
 func staleTestServer(runnerURL string, di *dataindex.Client) *Server {
-	resolver := routing.NewResolver(routing.NewExecutionEndpointStore(), routing.NewInstanceStore(), nil)
+	resolver := routing.NewResolver(routing.NewExecutionEndpointStore(), routing.NewInstanceStore(), noPods{})
 	resolver.UpdateExecutionEndpoints(map[internal.WorkflowKey]routing.URL{
 		{Namespace: "demo", Name: "hello", Version: "1.0.0"}: routing.URL(runnerURL),
 	})
@@ -102,11 +108,77 @@ func TestInstanceOp_Runner404_Terminated_Returns405(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "FAULTED")
 }
 
-func TestInstanceOp_Runner404_Active_KeepsRunnerResponse(t *testing.T) {
+func TestInstanceOp_Runner404_Active_Returns503(t *testing.T) {
 	di := dataIndexReturning(t, map[string]any{"id": "inst-1", "status": "RUNNING"})
 	w := cancelRequest(staleTestServer(notFoundRunner(t).URL, di))
 
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+	assert.Contains(t, w.Body.String(), "does not know the instance")
+	assert.Contains(t, w.Body.String(), "RUNNING")
+}
+
+func TestInstanceOp_Runner404_NoDataIndex_KeepsRunnerResponse(t *testing.T) {
+	w := cancelRequest(staleTestServer(notFoundRunner(t).URL, nil))
+
 	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestInstanceOp_FaultedInstance_405IncludesErrorDetail(t *testing.T) {
+	di := dataIndexReturning(t, map[string]any{
+		"id": "inst-1", "status": "FAULTED",
+		"error": map[string]any{"type": "runtime", "title": "boom", "status": 500, "detail": "task failed"},
+	})
+	w := cancelRequest(staleTestServer(closedRunnerURL(), di))
+
+	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	var body struct {
+		Instance dataindex.WorkflowInstance `json:"instance"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.NotNil(t, body.Instance.Error)
+	assert.Equal(t, "task failed", body.Instance.Error.Detail)
+}
+
+// cachedStaleServer is staleTestServer with inst-1 already cached.
+func cachedStaleServer(runnerURL string, di *dataindex.Client) *Server {
+	srv := staleTestServer(runnerURL, di)
+	srv.resolver.CacheInstance("inst-1", "app-1")
+	return srv
+}
+
+func isCached(srv *Server) bool {
+	_, ok := srv.resolver.CachedLease("inst-1")
+	return ok
+}
+
+func TestInstanceOp_CacheEviction(t *testing.T) {
+	tests := []struct {
+		name       string
+		runnerURL  func(t *testing.T) string
+		instance   map[string]any
+		wantStatus int
+		wantCached bool
+	}{
+		{"terminated instance is evicted", func(t *testing.T) string { return notFoundRunner(t).URL },
+			map[string]any{"id": "inst-1", "status": "COMPLETED"}, http.StatusMethodNotAllowed, false},
+		{"unknown instance is evicted", func(t *testing.T) string { return notFoundRunner(t).URL },
+			nil, http.StatusNotFound, false},
+		{"runner no longer knows active instance is evicted", func(t *testing.T) string { return notFoundRunner(t).URL },
+			map[string]any{"id": "inst-1", "status": "RUNNING"}, http.StatusServiceUnavailable, false},
+		{"unreachable runner keeps the lease for failover", func(*testing.T) string { return closedRunnerURL() },
+			map[string]any{"id": "inst-1", "status": "RUNNING"}, http.StatusServiceUnavailable, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := cachedStaleServer(tc.runnerURL(t), dataIndexReturning(t, tc.instance))
+			require.True(t, isCached(srv))
+
+			w := cancelRequest(srv)
+
+			assert.Equal(t, tc.wantStatus, w.Code)
+			assert.Equal(t, tc.wantCached, isCached(srv))
+		})
+	}
 }
 
 func TestInstanceOp_Runner404_UnknownInstance_Returns404Json(t *testing.T) {

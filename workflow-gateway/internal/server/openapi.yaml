@@ -569,6 +569,18 @@ components:
         endedAt:
           type: string
           format: date-time
+        error:
+          type: object
+          description: Fault detail of a FAULTED instance. Returned by GET /instances/{id} and in 405 bodies, not in lists.
+          properties:
+            type:
+              type: string
+            title:
+              type: string
+            status:
+              type: integer
+            detail:
+              type: string
 
     StaleInstanceResponse:
       type: object
@@ -601,8 +613,8 @@ components:
             $ref: "#/components/schemas/StaleInstanceResponse"
     InstanceRunnerUnavailable:
       description: >
-        The runner holding the instance is unreachable, but Data Index reports the instance as
-        still active. It may be recovering; retry later.
+        The runner holding the instance is unreachable or no longer knows it, but Data Index
+        reports the instance as still active. It may be recovering; retry later.
       content:
         application/json:
           schema:

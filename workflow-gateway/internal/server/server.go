@@ -288,7 +288,7 @@ func (s *Server) resolveInstance(w http.ResponseWriter, r *http.Request) (routin
 //
 // When the runner is unreachable, or no longer knows the instance, the Data Index
 // decides the response: terminated instances return 405 with metadata, active ones
-// on an unreachable runner return 503, and unknown ones return 404.
+// return 503, and unknown ones return 404.
 func (s *Server) proxyInstanceOperation(w http.ResponseWriter, r *http.Request, dest routing.Destination) {
 	target, err := url.Parse(string(dest.URL))
 	if err != nil {
@@ -309,14 +309,14 @@ func (s *Server) proxyInstanceOperation(w http.ResponseWriter, r *http.Request, 
 		if resp.StatusCode != http.StatusNotFound {
 			return nil
 		}
-		if status, body, ok := s.staleInstanceResponse(r.Context(), id, false); ok {
+		if status, body, ok := s.staleInstanceResponse(r.Context(), id, runnerUnknownInstance); ok {
 			replaceResponse(resp, status, body)
 		}
 		return nil
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		logf.FromContext(r.Context()).WithName("server").Info("runner unreachable for instance operation", "instanceId", id, "error", err.Error())
-		if status, body, ok := s.staleInstanceResponse(r.Context(), id, true); ok {
+		if status, body, ok := s.staleInstanceResponse(r.Context(), id, runnerUnreachable); ok {
 			writeJSONBody(w, status, body)
 			return
 		}
@@ -325,29 +325,46 @@ func (s *Server) proxyInstanceOperation(w http.ResponseWriter, r *http.Request, 
 	proxy.ServeHTTP(w, r)
 }
 
+// runnerFailure describes why the runner could not apply an instance operation.
+type runnerFailure int
+
+const (
+	runnerUnreachable     runnerFailure = iota // connection error or timeout
+	runnerUnknownInstance                      // runner answered 404
+)
+
 // staleInstanceResponse maps the Data Index state of an instance to the response
-// for an operation the runner could not apply. ok is false when the original
-// outcome should stand: the Data Index is unavailable, or the runner replied 404
-// for an instance that is still active.
-func (s *Server) staleInstanceResponse(ctx context.Context, id string, runnerUnreachable bool) (status int, body []byte, ok bool) {
+// for an operation the runner could not apply. ok is false only when the Data
+// Index is unavailable, so the original outcome stands.
+//
+// The cached instance->lease mapping is dropped whenever it is known to be wrong
+// (terminated, unknown, or the runner no longer knows the instance). It is kept
+// when the runner is merely unreachable: the lease stays valid and resolves to
+// the new pod once the instance fails over.
+func (s *Server) staleInstanceResponse(ctx context.Context, id string, failure runnerFailure) (status int, body []byte, ok bool) {
 	if s.diClient == nil {
 		return 0, nil, false
 	}
 	inst, err := s.diClient.GetInstance(ctx, id)
 	switch {
 	case errors.Is(err, dataindex.ErrInstanceNotFound):
+		s.resolver.RemoveInstance(id)
 		body, _ = json.Marshal(map[string]string{"error": "instance not found"})
 		return http.StatusNotFound, body, true
 	case err != nil:
 		return 0, nil, false
 	case inst.IsTerminal():
+		s.resolver.RemoveInstance(id)
 		body, _ = json.Marshal(map[string]any{"error": "instance already terminated", "instance": inst})
 		return http.StatusMethodNotAllowed, body, true
-	case runnerUnreachable:
+	case failure == runnerUnreachable:
 		body, _ = json.Marshal(map[string]any{"error": "runner unreachable; instance is still active and may be recovering", "instance": inst})
 		return http.StatusServiceUnavailable, body, true
+	default:
+		s.resolver.RemoveInstance(id)
+		body, _ = json.Marshal(map[string]any{"error": "runner does not know the instance; it is still active and may be recovering", "instance": inst})
+		return http.StatusServiceUnavailable, body, true
 	}
-	return 0, nil, false
 }
 
 func replaceResponse(resp *http.Response, status int, body []byte) {

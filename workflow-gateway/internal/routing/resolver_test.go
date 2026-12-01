@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/kubesmarts/logic-operator/workflow-gateway/internal"
 	"github.com/stretchr/testify/assert"
@@ -177,11 +178,18 @@ func TestUpdateAndSnapshotExecutionEndpoints(t *testing.T) {
 type fakeLocator struct {
 	apps  map[string]string // version/instanceID -> applicationID
 	err   error
+	block bool // wait for ctx cancellation, like a hung runner
 	calls []string
+	urls  []URL
 }
 
-func (f *fakeLocator) Locate(_ context.Context, _ URL, _, _, version, instanceID string) (string, bool, error) {
+func (f *fakeLocator) Locate(ctx context.Context, runtimeURL URL, _, _, version, instanceID string) (string, bool, error) {
 	f.calls = append(f.calls, version+"/"+instanceID)
+	f.urls = append(f.urls, runtimeURL)
+	if f.block {
+		<-ctx.Done()
+		return "", false, ctx.Err()
+	}
 	if f.err != nil {
 		return "", false, f.err
 	}
@@ -262,4 +270,31 @@ func TestResolveInstance_DiscoveredLeaseWithoutPod_FallsBackToService(t *testing
 	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "1.0", "instance-1")
 	require.NoError(t, err)
 	assert.Equal(t, DestinationService, dest.Kind)
+}
+
+func TestResolveInstance_Discovery_ProbesEachVersionOnItsOwnEndpoint(t *testing.T) {
+	locator := &fakeLocator{}
+	resolver, _ := newDiscoveryResolver(nil, locator)
+	resolver.UpdateExecutionEndpoints(map[internal.WorkflowKey]URL{
+		{Namespace: "default", Name: "hello", Version: "1.0"}: "http://runtime-v1",
+		{Namespace: "default", Name: "hello", Version: "2.0"}: "http://runtime-v2",
+	})
+
+	_, err := resolver.ResolveInstance(context.Background(), "default", "hello", "", "instance-1")
+	require.NoError(t, err)
+	assert.Equal(t, []URL{"http://runtime-v1", "http://runtime-v2"}, locator.urls)
+}
+
+func TestResolveInstance_Discovery_SharesOneTimeBudgetAcrossVersions(t *testing.T) {
+	locator := &fakeLocator{block: true}
+	resolver, _ := newDiscoveryResolver(nil, locator, "1.0", "2.0", "3.0")
+	resolver.discoveryBudget = 50 * time.Millisecond
+
+	start := time.Now()
+	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "", "instance-1")
+	elapsed := time.Since(start)
+
+	require.NoError(t, err)
+	assert.Equal(t, DestinationService, dest.Kind, "must still fall back to the Service")
+	assert.Less(t, elapsed, 150*time.Millisecond, "budget is per lookup, not per version")
 }

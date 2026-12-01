@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -52,6 +53,8 @@ type Resolver struct {
 	pods       PodResolver
 	locator    InstanceLocator
 	runnerPort int
+	// discoveryBudget bounds the total time spent probing versions for one lookup.
+	discoveryBudget time.Duration
 }
 
 // Option configures a Resolver.
@@ -76,6 +79,8 @@ func NewResolver(endpoints *ExecutionEndpointStore, instances *InstanceStore, po
 		pods:       pods,
 		locator:    NewHTTPInstanceLocator(),
 		runnerPort: int(logicv1.QuarkusFlowRunnerHTTPPort),
+
+		discoveryBudget: discoveryTimeout,
 	}
 	for _, opt := range opts {
 		opt(r)
@@ -124,7 +129,7 @@ func (r *Resolver) ResolveInstance(ctx context.Context, namespace, name, version
 	if err != nil {
 		return Destination{}, err
 	}
-	if dest, found := r.discover(ctx, url, namespace, name, version, instanceID); found {
+	if dest, found := r.discover(ctx, namespace, name, version, instanceID); found {
 		return dest, nil
 	}
 	return Destination{URL: url, Kind: DestinationService, Version: version}, nil
@@ -139,15 +144,23 @@ func (r *Resolver) podDestination(ctx context.Context, namespace, leaseID, versi
 	return Destination{URL: podURL, Kind: DestinationPod, Version: version}, true
 }
 
-// discover asks the runtime where the instance lives and caches the answer.
-// It reports found only when the instance's lease holder resolves to a pod;
-// every other outcome falls back to service routing.
-func (r *Resolver) discover(ctx context.Context, runtimeURL URL, namespace, name, version, instanceID string) (Destination, bool) {
+// discover asks the runtime serving each candidate version where the instance
+// lives and caches the answer. A version is served by a single runtime, so each
+// probe targets that version's own endpoint. The whole search shares one time
+// budget. It reports found only when the instance's lease holder resolves to a
+// pod; every other outcome falls back to service routing.
+func (r *Resolver) discover(ctx context.Context, namespace, name, version, instanceID string) (Destination, bool) {
+	ctx, cancel := context.WithTimeout(ctx, r.discoveryBudget)
+	defer cancel()
 	versions := []string{version}
 	if version == "" {
 		versions = r.endpoints.Versions(namespace, name)
 	}
 	for _, v := range versions {
+		runtimeURL, err := r.ResolveExecutionEndpoint(namespace, name, v)
+		if err != nil {
+			continue
+		}
 		applicationID, found, err := r.locator.Locate(ctx, runtimeURL, namespace, name, v, instanceID)
 		if err != nil {
 			logf.FromContext(ctx).WithName("routing").V(1).Info("instance discovery failed", "instanceId", instanceID, "version", v, "error", err.Error())
@@ -160,6 +173,12 @@ func (r *Resolver) discover(ctx context.Context, runtimeURL URL, namespace, name
 		return r.podDestination(ctx, namespace, applicationID, v)
 	}
 	return Destination{}, false
+}
+
+// CachedLease returns the cached leaseID for an instance, if any.
+// Exported because it is used by unit tests.
+func (r *Resolver) CachedLease(instanceID string) (string, bool) {
+	return r.instances.Lookup(instanceID)
 }
 
 // CacheInstance stores the instanceID -> leaseID mapping.
