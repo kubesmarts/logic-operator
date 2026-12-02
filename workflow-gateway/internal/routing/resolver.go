@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -33,11 +34,11 @@ type Destination struct {
 	Version string
 }
 
-// PodResolver resolves a lease to the pod currently holding it.
-// found is false (with nil error) when the lease is absent or has no holder,
-// signalling the caller to fall back to service routing.
+// PodResolver resolves a lease to the address of the pod currently holding it
+// (a pod IP). found is false (with nil error) when the lease is absent or has
+// no reachable holder, signalling the caller to fall back to service routing.
 type PodResolver interface {
-	PodFor(ctx context.Context, namespace, leaseID string) (podName string, found bool, err error)
+	PodFor(ctx context.Context, namespace, leaseID string) (podAddr string, found bool, err error)
 }
 
 // InstanceLocator asks a runtime where a workflow instance lives.
@@ -137,10 +138,24 @@ func (r *Resolver) ResolveInstance(ctx context.Context, namespace, name, version
 
 func (r *Resolver) podDestination(ctx context.Context, namespace, leaseID, version string) (Destination, bool) {
 	podName, found, err := r.pods.PodFor(ctx, namespace, leaseID)
-	if err != nil || !found {
+	if err != nil {
+		logf.FromContext(ctx).WithName("routing").Info("failed to resolve lease holder pod",
+			"namespace", namespace, "lease", leaseID, "error", err.Error())
 		return Destination{}, false
 	}
-	podURL := URL(fmt.Sprintf("http://%s:%d", podName, r.runnerPort))
+	if !found {
+		logf.FromContext(ctx).WithName("routing").V(1).Info("lease has no holder pod; falling back to service routing",
+			"namespace", namespace, "lease", leaseID)
+		return Destination{}, false
+	}
+	// The pod resolver returns a pod IP; an IP literal is used as is. Any
+	// other host is qualified to the pod FQDN so it stays routable if a
+	// resolver ever returns a bare name (cluster DNS does not resolve those).
+	host := podName
+	if net.ParseIP(podName) == nil {
+		host = fmt.Sprintf("%s.%s.pod.cluster.local", podName, namespace)
+	}
+	podURL := URL(fmt.Sprintf("http://%s:%d", host, r.runnerPort))
 	return Destination{URL: podURL, Kind: DestinationPod, Version: version}, true
 }
 

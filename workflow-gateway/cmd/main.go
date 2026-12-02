@@ -97,7 +97,10 @@ func main() {
 	resolver := routing.NewResolver(
 		routing.NewExecutionEndpointStore(),
 		routing.NewInstanceStoreWithLimit(cacheBytes),
-		lease.NewResolver(mgr.GetClient()),
+		// The lease->pod resolver reads point-in-time state (the current
+		// holder and its IP), so it uses the uncached API reader: no informer
+		// to keep in sync, and pod lookups only need `get` RBAC.
+		lease.NewResolver(mgr.GetAPIReader()),
 	)
 
 	// Platform store + Data Index client.

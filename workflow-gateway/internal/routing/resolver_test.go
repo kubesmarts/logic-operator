@@ -90,7 +90,21 @@ func TestResolveInstance_CachedAndPodFound(t *testing.T) {
 
 	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "", "instance-1")
 	require.NoError(t, err)
-	assert.Equal(t, URL("http://pod-abc123:8080"), dest.URL)
+	assert.Equal(t, URL("http://pod-abc123.default.pod.cluster.local:8080"), dest.URL)
+	assert.Equal(t, DestinationPod, dest.Kind)
+}
+
+func TestResolveInstance_CachedPodIsIPAddress_UsedAsIs(t *testing.T) {
+	endpoints := NewExecutionEndpointStore()
+	instances := NewInstanceStore()
+	pods := newFakePodResolver(map[string]string{"default/my-lease": "192.168.1.10"})
+	resolver := NewResolver(endpoints, instances, pods)
+
+	resolver.CacheInstance("instance-1", "default/my-lease")
+
+	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "", "instance-1")
+	require.NoError(t, err)
+	assert.Equal(t, URL("http://192.168.1.10:8080"), dest.URL)
 	assert.Equal(t, DestinationPod, dest.Kind)
 }
 
@@ -214,7 +228,7 @@ func TestResolveInstance_CacheMiss_DiscoveryRoutesToPodAndCaches(t *testing.T) {
 
 	dest, err := resolver.ResolveInstance(context.Background(), "default", "hello", "1.0", "instance-1")
 	require.NoError(t, err)
-	assert.Equal(t, Destination{URL: "http://pod-abc:8080", Kind: DestinationPod, Version: "1.0"}, dest)
+	assert.Equal(t, Destination{URL: "http://pod-abc.default.pod.cluster.local:8080", Kind: DestinationPod, Version: "1.0"}, dest)
 
 	cached, ok := instances.Lookup("instance-1")
 	require.True(t, ok)

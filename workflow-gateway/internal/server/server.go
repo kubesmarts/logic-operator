@@ -315,7 +315,8 @@ func (s *Server) proxyInstanceOperation(w http.ResponseWriter, r *http.Request, 
 		return nil
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		logf.FromContext(r.Context()).WithName("server").Info("runner unreachable for instance operation", "instanceId", id, "error", err.Error())
+		logf.FromContext(r.Context()).WithName("server").Info("request to runner pod failed",
+			"instanceId", id, "destination", dest.URL, "path", runnerPath, "error", err.Error())
 		if status, body, ok := s.staleInstanceResponse(r.Context(), id, runnerUnreachable); ok {
 			writeJSONBody(w, status, body)
 			return

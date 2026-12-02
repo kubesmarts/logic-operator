@@ -323,6 +323,81 @@ spec:
 			Eventually(verifyCompletion, 2*time.Minute, 10*time.Second).Should(Succeed())
 		})
 
+		It("should cancel a running workflow instance routed to the runner pod", func() {
+			const gatewayURL = "http://" + gatewayHost
+			httpClient := &http.Client{Timeout: 10 * time.Second}
+
+			By("opening a port-forward to the runtime to observe active instances")
+			runnerURL, stopPortForward, err := startRunnerPortForwardInNamespace(testNamespace, "svc/gateway-test-runtime")
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(stopPortForward)
+
+			listActiveInstanceIDs := func() ([]string, error) {
+				resp, err := httpClient.Get(runnerURL + "/q/flow/instances")
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = resp.Body.Close() }()
+				if resp.StatusCode != http.StatusOK {
+					return nil, fmt.Errorf("runner instances endpoint returned %s", resp.Status)
+				}
+				var active struct {
+					Instances []struct {
+						InstanceID string `json:"instanceId"`
+					} `json:"instances"`
+				}
+				if err := json.NewDecoder(resp.Body).Decode(&active); err != nil {
+					return nil, err
+				}
+				ids := make([]string, 0, len(active.Instances))
+				for _, inst := range active.Instances {
+					ids = append(ids, inst.InstanceID)
+				}
+				return ids, nil
+			}
+
+			By("starting a workflow instance through the gateway")
+			execURL := fmt.Sprintf("%s/v1/runtime/%s/sleepy-workflow/1.0.0", gatewayURL, testNamespace)
+			resp, err := httpClient.Post(execURL, "application/json",
+				bytes.NewReader([]byte(`{"name": "CancelUser"}`)))
+			Expect(err).NotTo(HaveOccurred(), "Failed to post workflow execution")
+			respBytes, err := io.ReadAll(resp.Body)
+			Expect(err).NotTo(HaveOccurred())
+			_ = resp.Body.Close()
+			Expect(resp.StatusCode).To(Equal(http.StatusAccepted), "Execution should be accepted; response: %s", string(respBytes))
+
+			var execResp map[string]interface{}
+			Expect(json.Unmarshal(respBytes, &execResp)).To(Succeed())
+			instanceID, ok := execResp["instanceId"].(string)
+			Expect(ok).To(BeTrue(), "Response should include instanceId: %s", string(respBytes))
+
+			By("waiting for the instance to become active on the runner")
+			Eventually(func(g Gomega) {
+				ids, err := listActiveInstanceIDs()
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(ids).To(ContainElement(instanceID),
+					"instance %s is not active on the runner yet: %v", instanceID, ids)
+			}, 30*time.Second, time.Second).Should(Succeed())
+
+			By("cancelling the instance through the gateway")
+			cancelURL := fmt.Sprintf("%s/v1/runtime/%s/sleepy-workflow/instance/%s/cancel", gatewayURL, testNamespace, instanceID)
+			cancelResp, err := httpClient.Post(cancelURL, "application/json", nil)
+			Expect(err).NotTo(HaveOccurred(), "Failed to cancel instance")
+			cancelBytes, err := io.ReadAll(cancelResp.Body)
+			Expect(err).NotTo(HaveOccurred())
+			_ = cancelResp.Body.Close()
+			Expect(cancelResp.StatusCode).To(Equal(http.StatusOK),
+				"Cancel should reach the runner pod; response: %s", string(cancelBytes))
+
+			By("verifying the instance is no longer active on the runner")
+			Eventually(func(g Gomega) {
+				ids, err := listActiveInstanceIDs()
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(ids).NotTo(ContainElement(instanceID),
+					"cancelled instance %s is still active on the runner: %v", instanceID, ids)
+			}, 30*time.Second, time.Second).Should(Succeed())
+		})
+
 		It("should list the runtime and definition in the gateway topology", func() {
 			client := &http.Client{Timeout: 10 * time.Second}
 			topologyURL := "http://" + gatewayHost + "/v1/topology?namespace=" + url.QueryEscape(testNamespace)
