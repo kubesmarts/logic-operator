@@ -15,7 +15,7 @@ func TestPlatformComponentOptions_NeverDuplicateExistingEnv(t *testing.T) {
 	plat := &logicv1.ClusterLogicPlatform{}
 	plat.Spec.TargetNamespace = "workflows"
 	opts := []ContainerOption{
-		WithFlywayPersistenceVars(),
+		WithFlywayPersistenceVars(nil),
 		WithGraphQLVars(),
 		WithVectorEnvVarsCLP(plat),
 		WorkflowGatewayEnvVars(),
