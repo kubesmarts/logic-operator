@@ -11,7 +11,7 @@ import (
 func TestInstanceCacheEvictionFallsBackToService(t *testing.T) {
 	size := instanceSize("a", "lease")
 	store := NewInstanceStoreWithLimit(2 * size)
-	resolver := NewResolver(NewExecutionEndpointStore(), store, newFakePodResolver(map[string]string{"lease": "pod"}))
+	resolver := NewResolver(NewExecutionEndpointStore(), store, newFakePodResolver(map[string]string{"lease": "10.0.0.9"}))
 	resolver.UpdateExecutionEndpoints(map[internal.WorkflowKey]URL{
 		{Namespace: "ns", Name: "flow", Version: "1"}: "http://service",
 	})
