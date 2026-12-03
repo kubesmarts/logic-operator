@@ -285,28 +285,28 @@ setup-test-e2e: manifests generate fmt vet ## Set up complete E2E test infrastru
 
 .PHONY: test-e2e
 test-e2e: ## Run all E2E tests (requires setup-test-e2e to be run first)
-	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" ./test/e2e/ -v -ginkgo.v
+	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" -timeout 45m ./test/e2e/ -v -ginkgo.v
 
 test-e2e-platform: ## Run ClusterLogicPlatform E2E tests
-	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" ./test/e2e/ -v -ginkgo.v -ginkgo.focus="ClusterLogicPlatform"
+	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" -timeout 45m ./test/e2e/ -v -ginkgo.v -ginkgo.focus="ClusterLogicPlatform"
 
 test-e2e-dbmigration: ## Run schema migration Job E2E tests
-	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" ./test/e2e/ -v -ginkgo.v -ginkgo.focus="schema migration Jobs"
+	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" -timeout 45m ./test/e2e/ -v -ginkgo.v -ginkgo.focus="schema migration Jobs"
 
 test-e2e-runtime: ## Run LogicFlowRuntime E2E tests
-	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" ./test/e2e/ -v -ginkgo.v -ginkgo.focus="LogicFlowRuntime"
+	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" -timeout 45m ./test/e2e/ -v -ginkgo.v -ginkgo.focus="LogicFlowRuntime"
 
 test-e2e-service: ## Run LogicFlowService E2E tests
-	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" ./test/e2e/ -v -ginkgo.v -ginkgo.focus="LogicFlowService"
+	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" -timeout 45m ./test/e2e/ -v -ginkgo.v -ginkgo.focus="LogicFlowService"
 
 test-e2e-traffic: ## Run LogicFlowService multi-version traffic splitting E2E tests
-	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" ./test/e2e/ -v -ginkgo.v -ginkgo.focus="multi-version traffic splitting"
+	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" -timeout 45m ./test/e2e/ -v -ginkgo.v -ginkgo.focus="multi-version traffic splitting"
 
 test-e2e-webhook: ## Run webhook validation E2E tests
-	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" ./test/e2e/ -v -ginkgo.v -ginkgo.focus="webhook"
+	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" -timeout 45m ./test/e2e/ -v -ginkgo.v -ginkgo.focus="webhook"
 
 test-e2e-custom: ## Run custom E2E test. Use TEST=<pattern> (e.g. TEST="DataIndex" or TEST="should capture workflow")
-	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" ./test/e2e/ -v -ginkgo.v -ginkgo.focus="$(TEST)"
+	E2E_CURL_IMAGE=$(CURL_IMG) KIND_CLUSTER=$(KIND_CLUSTER) go test -ldflags "$(VERSION_LDFLAGS)" -timeout 45m ./test/e2e/ -v -ginkgo.v -ginkgo.focus="$(TEST)"
 
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests

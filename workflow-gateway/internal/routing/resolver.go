@@ -3,8 +3,8 @@ package routing
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
+	"strconv"
 	"time"
 
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -137,7 +137,7 @@ func (r *Resolver) ResolveInstance(ctx context.Context, namespace, name, version
 }
 
 func (r *Resolver) podDestination(ctx context.Context, namespace, leaseID, version string) (Destination, bool) {
-	podName, found, err := r.pods.PodFor(ctx, namespace, leaseID)
+	addr, found, err := r.pods.PodFor(ctx, namespace, leaseID)
 	if err != nil {
 		logf.FromContext(ctx).WithName("routing").Info("failed to resolve lease holder pod",
 			"namespace", namespace, "lease", leaseID, "error", err.Error())
@@ -148,14 +148,15 @@ func (r *Resolver) podDestination(ctx context.Context, namespace, leaseID, versi
 			"namespace", namespace, "lease", leaseID)
 		return Destination{}, false
 	}
-	// The pod resolver returns a pod IP; an IP literal is used as is. Any
-	// other host is qualified to the pod FQDN so it stays routable if a
-	// resolver ever returns a bare name (cluster DNS does not resolve those).
-	host := podName
-	if net.ParseIP(podName) == nil {
-		host = fmt.Sprintf("%s.%s.pod.cluster.local", podName, namespace)
+	// Only an IP literal is routable: a bare pod name has no DNS record
+	// (pod records are IP-keyed; name-based records need hostname/subdomain
+	// opt-in). Anything else falls back to service routing.
+	if net.ParseIP(addr) == nil {
+		logf.FromContext(ctx).WithName("routing").Info("lease holder address is not a pod IP; falling back to service routing",
+			"namespace", namespace, "lease", leaseID, "address", addr)
+		return Destination{}, false
 	}
-	podURL := URL(fmt.Sprintf("http://%s:%d", host, r.runnerPort))
+	podURL := URL("http://" + net.JoinHostPort(addr, strconv.Itoa(r.runnerPort)))
 	return Destination{URL: podURL, Kind: DestinationPod, Version: version}, true
 }
 
