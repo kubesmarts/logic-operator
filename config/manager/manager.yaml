@@ -65,6 +65,21 @@ spec:
           - --health-probe-bind-address=:8081
         image: controller:latest
         name: manager
+        # Component images, listed in the OLM CSV spec.relatedImages. Values are refreshed
+        # from versions.mk by `make related-images`; OLM releases substitute digest-pinned references.
+        env:
+        - name: RELATED_IMAGE_LOGIC_DATA_INDEX
+          value: quay.io/kubesmarts/logic-data-index:2.0.0-Alpha4-postgresql
+        - name: RELATED_IMAGE_WORKFLOW_GATEWAY
+          value: quay.io/kubesmarts/workflow-gateway:2.0.0-Alpha4
+        - name: RELATED_IMAGE_LOGIC_DB_MIGRATOR
+          value: quay.io/kubesmarts/logic-db-migrator:2.0.0-Alpha4
+        - name: RELATED_IMAGE_VECTOR
+          value: timberio/vector:0.54.0-distroless-libc
+        - name: RELATED_IMAGE_LOGIC_FLOW_RUNNER_MINIMAL
+          value: quay.io/quarkiverse/quarkus-flow-runner:1.4.0-minimal
+        - name: RELATED_IMAGE_LOGIC_FLOW_RUNNER_STANDARD
+          value: quay.io/quarkiverse/quarkus-flow-runner:1.4.0-standard
         ports: []
         securityContext:
           allowPrivilegeEscalation: false

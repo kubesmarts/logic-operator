@@ -103,6 +103,14 @@ type LogicFlowRuntimeStatus struct {
 	// +optional
 	LeaseReplicas int32 `json:"leaseReplicas,omitempty"`
 
+	// Image is the image configured on the runner container.
+	// +optional
+	Image string `json:"image,omitempty"`
+
+	// ImageDigest is the digest of the image reported by the running pods.
+	// +optional
+	ImageDigest string `json:"imageDigest,omitempty"`
+
 	// Conditions represent detailed runtime state.
 	// +optional
 	// +listType=map

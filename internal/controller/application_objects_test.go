@@ -186,7 +186,8 @@ func TestToDeploymentSpec_Replicas(t *testing.T) {
 
 func TestToDeploymentSpec_PodLabels(t *testing.T) {
 	g := gomega.NewWithT(t)
-	podLabels := ChildLabels(&logicv1.LogicFlowRuntime{})
+	podLabels := withComponentLabels(ChildLabels(&logicv1.LogicFlowRuntime{}),
+		ComponentLabelConfig{Component: ComponentRunner, PartOf: "my-platform"})
 	sel := SelectorLabels("test")
 
 	t.Run("operator labels propagated", func(t *testing.T) {
@@ -194,7 +195,8 @@ func TestToDeploymentSpec_PodLabels(t *testing.T) {
 		app := &logicv1.ApplicationSpec{Image: testImageBase}
 		spec := ToDeploymentSpec(ContainerNameRunner, app, podLabels, sel)
 		g.Expect(spec.Template.Labels).To(gomega.HaveKeyWithValue(testLabelKeyManagedBy, LabelManagedBy))
-		g.Expect(spec.Template.Labels).To(gomega.HaveKeyWithValue("app.kubernetes.io/part-of", LabelPartOf))
+		g.Expect(spec.Template.Labels).To(gomega.HaveKeyWithValue("app.kubernetes.io/part-of", "my-platform"))
+		g.Expect(spec.Template.Labels).To(gomega.HaveKeyWithValue(LabelKeyComponent, ComponentRunner))
 	})
 
 	t.Run("user labels merged from podTemplate.metadata", func(t *testing.T) {
@@ -230,9 +232,10 @@ func TestToDeploymentSpec_PodLabels(t *testing.T) {
 		}
 		rt := &logicv1.LogicFlowRuntime{}
 		rt.Name = testRuntimeName
-		spec := ToDeploymentSpec(ContainerNameRunner, app, ChildLabels(rt), sel)
+		operatorLabels := withComponentLabels(ChildLabels(rt), ComponentLabelConfig{Component: ComponentRunner, PartOf: "my-platform"})
+		spec := ToDeploymentSpec(ContainerNameRunner, app, operatorLabels, sel)
 		g.Expect(spec.Template.Labels).To(gomega.HaveKeyWithValue(testLabelKeyManagedBy, LabelManagedBy))
-		g.Expect(spec.Template.Labels).To(gomega.HaveKeyWithValue("app.kubernetes.io/part-of", LabelPartOf))
+		g.Expect(spec.Template.Labels).To(gomega.HaveKeyWithValue("app.kubernetes.io/part-of", "my-platform"))
 		g.Expect(spec.Template.Labels).To(gomega.HaveKeyWithValue(testLabelKeyName, testRuntimeName))
 		g.Expect(spec.Template.Labels).To(gomega.HaveKeyWithValue(testLabelTeam, testPlatformLabel))
 	})

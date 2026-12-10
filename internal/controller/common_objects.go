@@ -13,7 +13,6 @@ import (
 const (
 	FieldOwnerLogicOperator = "logic-operator"
 	LabelManagedBy          = "logic-operator"
-	LabelPartOf             = "logic-platform"
 
 	LabelKeyName      = "app.kubernetes.io/name"
 	LabelKeyInstance  = "app.kubernetes.io/instance"
@@ -22,23 +21,31 @@ const (
 	defaultPostgresPort = 5432
 )
 
+// ChildLabels returns the owner labels plus name and managed-by. The labels owned by the operator
+// (component, version, operator-version) are removed from the copied owner labels, so a user label
+// can never impersonate them. part-of is kept: the LogicFlowRuntime part-of fallback reads it.
 func ChildLabels(owner metav1.Object) map[string]string {
-	labels := make(map[string]string)
-	maps.Copy(labels, owner.GetLabels())
+	labels := ownerLabelsWithoutOperatorOwned(owner)
 	labels[LabelKeyName] = owner.GetName()
 	labels[LabelKeyManagedBy] = LabelManagedBy
-	labels["app.kubernetes.io/part-of"] = LabelPartOf
 	return labels
 }
 
 // ChildLabelsInstance returns the labels for an object that's not directly derived from the Logic CRDs and won't be named after it.
 func ChildLabelsInstance(owner metav1.Object, app string) map[string]string {
-	labels := make(map[string]string)
-	maps.Copy(labels, owner.GetLabels())
+	labels := ownerLabelsWithoutOperatorOwned(owner)
 	labels[LabelKeyName] = app
 	labels[LabelKeyManagedBy] = LabelManagedBy
-	labels["app.kubernetes.io/part-of"] = LabelPartOf
 	labels[LabelKeyInstance] = owner.GetName()
+	return labels
+}
+
+func ownerLabelsWithoutOperatorOwned(owner metav1.Object) map[string]string {
+	labels := make(map[string]string)
+	maps.Copy(labels, owner.GetLabels())
+	delete(labels, LabelKeyOperatorVersion)
+	delete(labels, LabelKeyComponent)
+	delete(labels, LabelKeyVersion)
 	return labels
 }
 

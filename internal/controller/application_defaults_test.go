@@ -8,6 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	logicv1 "github.com/kubesmarts/logic-operator/api/v1"
+	"github.com/kubesmarts/logic-operator/api/version"
 )
 
 func memRequests(q string) corev1.ResourceRequirements {
@@ -367,12 +368,15 @@ func TestMergeApplicationDefaults_PodLabelsEndToEnd(t *testing.T) {
 
 	effective, _, err := mergeApplicationDefaults(&rt.Spec.ApplicationSpec, defaults)
 	g.Expect(err).NotTo(gomega.HaveOccurred())
-	spec := ToDeploymentSpec(ContainerNameRunner, &effective, ChildLabels(rt), SelectorLabels(rt.Name))
+	podLabels := withComponentLabels(ChildLabels(rt), runnerLabelConfig(rt, &effective))
+	spec := ToDeploymentSpec(ContainerNameRunner, &effective, podLabels, SelectorLabels(rt.Name))
 
 	g.Expect(spec.Template.Labels).To(gomega.Equal(map[string]string{
 		testLabelKeyName:            testRuntimeName,
 		testLabelKeyManagedBy:       LabelManagedBy,
-		"app.kubernetes.io/part-of": LabelPartOf,
+		LabelKeyComponent:           ComponentRunner,
+		LabelKeyVersion:             version.GetQuarkusFlowRunnerVersion(),
+		"app.kubernetes.io/part-of": "runtime-cr-value",
 		"platform-only":             "platform-value",
 		"cr-top-level":              "runtime-cr-value",
 		"cr-top-level-only-in-cr":   "runtime-cr-value",

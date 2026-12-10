@@ -59,10 +59,11 @@ func (c *dataIndexComponent) reconcileDataIndex(ctx context.Context, plat *logic
 }
 
 func (c *dataIndexComponent) applyDataIndexDeployment(ctx context.Context, plat *logicv1.ClusterLogicPlatform) error {
+	cfg := dataIndexLabelConfig(plat)
 	childLabels := ChildLabelsInstance(plat, dataIndexNameCLP(plat))
 	dataIndexPersistence := platformDataIndexPersistence(plat)
 	opts := []ContainerOption{
-		WithDefaultImage(logicv1.DefaultDataIndexImage()),
+		WithDefaultImage(logicv1.ResolveDataIndexImage()),
 		WithQuarkusPersistenceEnvVars(dataIndexPersistence),
 		WithFlywayPersistenceVars(dataIndexPersistence),
 		WithGraphQLVars(),
@@ -71,12 +72,12 @@ func (c *dataIndexComponent) applyDataIndexDeployment(ctx context.Context, plat 
 	spec := ToDeploymentSpec(
 		ContainerNameDataIndex,
 		&plat.Spec.DataIndex.Application,
-		childLabels,
+		withComponentLabels(childLabels, cfg),
 		SelectorLabels(dataIndexNameCLP(plat)),
 		opts...,
 	)
 	deployment := appsv1ac.Deployment(dataIndexNameCLP(plat), plat.Spec.TargetNamespace).
-		WithLabels(childLabels).
+		WithLabels(objectLabels(childLabels, cfg)).
 		WithOwnerReferences(OwnerRef(plat, logicv1.ClusterLogicPlatformKind)).
 		WithSpec(spec)
 
@@ -88,7 +89,7 @@ func (c *dataIndexComponent) applyDataIndexService(ctx context.Context, plat *lo
 	childLabels := ChildLabelsInstance(plat, diName)
 	svc := corev1ac.Service(diName, plat.Spec.TargetNamespace).
 		WithOwnerReferences(OwnerRef(plat, logicv1.ClusterLogicPlatformKind)).
-		WithLabels(childLabels).
+		WithLabels(objectLabels(childLabels, dataIndexLabelConfig(plat))).
 		WithSpec(
 			corev1ac.ServiceSpec().
 				WithSelector(SelectorLabels(diName)).
@@ -181,6 +182,14 @@ func (c *dataIndexComponent) updateDataIndexStatusDeployment(ctx context.Context
 	plat.Status.DataIndex.Service.Replicas.Current = deployment.Status.Replicas
 	plat.Status.DataIndex.Service.Replicas.Ready = deployment.Status.ReadyReplicas
 	plat.Status.DataIndex.Service.Replicas.Updated = deployment.Status.UpdatedReplicas
+
+	service := &plat.Status.DataIndex.Service
+	service.Image, service.ImageDigest, err = observeWorkloadImage(ctx, c.Client, plat.Spec.TargetNamespace,
+		&deployment.Spec.Template.Spec, ContainerNameDataIndex, SelectorLabels(dataIndexNameCLP(plat)),
+		service.Image, service.ImageDigest, true)
+	if err != nil {
+		return err
+	}
 
 	// Set deployment available condition based on deployment status
 	logicv1.SetCondition(&plat.Status.Conditions, logicv1.ConditionDataIndexDeploymentAvailable,

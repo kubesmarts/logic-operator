@@ -116,10 +116,10 @@ is not required for the gateway's component readiness condition.
 
 The operator image version and component image versions are separate version streams: operator
 `{operator-version}`, Workflow Gateway `{workflow-gateway-version}`, Data Index
-`{data-index-version}`, and Quarkus Flow Runner `{quarkus-flow-runner-version}`. The operator build
-embeds its default gateway, Data Index, and Quarkus Flow Runner versions. On admission,
-ClusterLogicPlatform defaults the gateway and Data Index images into the resource spec; those values are
-then reconciled as configured and are not automatically advanced when the operator is upgraded.
-Review and update these image fields deliberately when upgrading platform components. A
-LogicFlowRuntime with an empty image uses the runner version embedded in the current operator, so
-upgrading the operator can change the runtime image on its next reconciliation.
+`{data-index-version}`, Vector `{vector-version}`, DB Migrator `{db-migrator-version}`, and Quarkus
+Flow Runner `{quarkus-flow-runner-version}`. The operator resolves each component image from its
+`RELATED_IMAGE_*` environment variable on the manager Deployment, falling back to the image built
+into the operator. A component or runtime without an explicit `image` therefore follows the
+operator: upgrading the operator can change its image on the next reconciliation. An explicit
+`image` in a resource is never changed by the operator. See
+xref:deployment/releases.adoc#related-images[Related images].

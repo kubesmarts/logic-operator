@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/onsi/gomega"
@@ -300,8 +299,8 @@ func TestSecurityEnvVars_OIDC(t *testing.T) {
 
 func TestDefaultRunnerImage_AutoSelect(t *testing.T) {
 	g := gomega.NewWithT(t)
-	minimalExpected := fmt.Sprintf("%s/%s:%s-%s", logicv1.FlowRunnerRegistry, logicv1.FlowRunnerImage, QuarkusFlowVersion, logicv1.ImageVariantMinimal)
-	standardExpected := fmt.Sprintf("%s/%s:%s-%s", logicv1.FlowRunnerRegistry, logicv1.FlowRunnerImage, QuarkusFlowVersion, logicv1.ImageVariantStandard)
+	minimalExpected := logicv1.ResolveFlowRunnerImage(logicv1.ImageVariantMinimal)
+	standardExpected := logicv1.ResolveFlowRunnerImage(logicv1.ImageVariantStandard)
 
 	t.Run("no persistence selects minimal", func(t *testing.T) {
 		g = gomega.NewWithT(t)
@@ -1127,5 +1126,30 @@ func TestWithFlywayPersistenceVars(t *testing.T) {
 		g.Expect(envs).To(gomega.HaveKeyWithValue("QUARKUS_FLYWAY_MIGRATE_AT_START", "true"))
 		g.Expect(envs).To(gomega.HaveKeyWithValue("QUARKUS_FLYWAY_BASELINE_ON_MIGRATE", "true"))
 		g.Expect(envOf(nil)).To(gomega.HaveKeyWithValue("QUARKUS_FLYWAY_MIGRATE_AT_START", "true"))
+	})
+}
+
+func TestDefaultRunnerImage_UsesRelatedImageEnv(t *testing.T) {
+	const minimalPinned = "registry.example.com/runner@" + testDigestA
+	const standardPinned = "registry.example.com/runner@" + testDigestB
+	t.Setenv(logicv1.EnvRelatedImageFlowRunnerMinimal, minimalPinned)
+	t.Setenv(logicv1.EnvRelatedImageFlowRunnerStandard, standardPinned)
+
+	t.Run("no persistence resolves the minimal variable", func(t *testing.T) {
+		c := corev1ac.Container().WithName(ContainerNameRunner)
+		DefaultRunnerImage(nil)(c)
+		gomega.NewWithT(t).Expect(*c.Image).To(gomega.Equal(minimalPinned))
+	})
+
+	t.Run("persistence resolves the standard variable", func(t *testing.T) {
+		c := corev1ac.Container().WithName(ContainerNameRunner)
+		DefaultRunnerImage(&logicv1.DatastoreSpec{PostgreSQL: &logicv1.PersistencePostgreSQL{}})(c)
+		gomega.NewWithT(t).Expect(*c.Image).To(gomega.Equal(standardPinned))
+	})
+
+	t.Run("a user image still wins over the variable", func(t *testing.T) {
+		c := corev1ac.Container().WithName(ContainerNameRunner).WithImage("my-registry/custom-runner:1.0")
+		DefaultRunnerImage(nil)(c)
+		gomega.NewWithT(t).Expect(*c.Image).To(gomega.Equal("my-registry/custom-runner:1.0"))
 	})
 }

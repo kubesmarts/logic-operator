@@ -157,7 +157,7 @@ func ingressForDataIndexCLP(plat *logicv1.ClusterLogicPlatform) *networkingv1ac.
 	}
 
 	return networkingv1ac.Ingress(dataIndexNameCLP(plat), plat.Spec.TargetNamespace).
-		WithLabels(ChildLabelsInstance(plat, dataIndexNameCLP(plat))).
+		WithLabels(objectLabels(ChildLabelsInstance(plat, dataIndexNameCLP(plat)), dataIndexLabelConfig(plat))).
 		WithAnnotations(annotations).
 		WithOwnerReferences(OwnerRef(plat, logicv1.ClusterLogicPlatformKind)).
 		WithSpec(spec)
@@ -178,7 +178,7 @@ func routeForDataIndexCLP(plat *logicv1.ClusterLogicPlatform) *routev1.Route {
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        dataIndexNameCLP(plat),
 			Namespace:   plat.Spec.TargetNamespace,
-			Labels:      ChildLabelsInstance(plat, dataIndexNameCLP(plat)),
+			Labels:      objectLabels(ChildLabelsInstance(plat, dataIndexNameCLP(plat)), dataIndexLabelConfig(plat)),
 			Annotations: annotations,
 			OwnerReferences: []metav1.OwnerReference{
 				OwnerRefStandard(plat, logicv1.ClusterLogicPlatformKind),
@@ -251,7 +251,7 @@ func serviceForGatewayCLP(plat *logicv1.ClusterLogicPlatform) *corev1ac.ServiceA
 // serviceAccountForGatewayCLP creates a ServiceAccount for the workflow gateway.
 func serviceAccountForGatewayCLP(plat *logicv1.ClusterLogicPlatform) *corev1ac.ServiceAccountApplyConfiguration {
 	gwName := workflowGatewayNameCLP(plat)
-	childLabels := ChildLabelsInstance(plat, gwName)
+	childLabels := objectLabels(ChildLabelsInstance(plat, gwName), gatewayLabelConfig(plat))
 	return corev1ac.ServiceAccount(gwName, plat.Spec.TargetNamespace).
 		WithLabels(childLabels).
 		WithOwnerReferences(OwnerRef(plat, logicv1.ClusterLogicPlatformKind))
@@ -260,7 +260,7 @@ func serviceAccountForGatewayCLP(plat *logicv1.ClusterLogicPlatform) *corev1ac.S
 // ingressForGatewayCLP creates a Kubernetes Ingress for the workflow gateway.
 func ingressForGatewayCLP(plat *logicv1.ClusterLogicPlatform) *networkingv1ac.IngressApplyConfiguration {
 	gwName := workflowGatewayNameCLP(plat)
-	childLabels := ChildLabelsInstance(plat, gwName)
+	childLabels := objectLabels(ChildLabelsInstance(plat, gwName), gatewayLabelConfig(plat))
 	ingress := plat.Spec.Gateway.Ingress
 
 	// Build annotations
@@ -324,7 +324,7 @@ func ingressForGatewayCLP(plat *logicv1.ClusterLogicPlatform) *networkingv1ac.In
 // routeForGatewayCLP creates an OpenShift Route for the workflow gateway.
 func routeForGatewayCLP(plat *logicv1.ClusterLogicPlatform) *routev1.Route {
 	gwName := workflowGatewayNameCLP(plat)
-	childLabels := ChildLabelsInstance(plat, gwName)
+	childLabels := objectLabels(ChildLabelsInstance(plat, gwName), gatewayLabelConfig(plat))
 
 	route := &routev1.Route{
 		ObjectMeta: metav1.ObjectMeta{

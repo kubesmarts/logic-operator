@@ -59,6 +59,10 @@ func (r *LogicFlowServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 	if err := r.Get(ctx, req.NamespacedName, &svc); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+	if err := ensureOperatorVersionLabel(ctx, r.Client, &svc); err != nil {
+		log.Error(err, "failed to stamp operator version label")
+		return ctrl.Result{}, err
+	}
 
 	defs, err := r.resolveDefinitions(ctx, &svc)
 	if err != nil {

@@ -30,6 +30,10 @@ const (
 
 	// maxJobNameLength keeps the Job name usable as the "job-name" Pod label value.
 	maxJobNameLength = 63
+
+	// legacyMigrationPartOf is the constant part-of value that pod templates carried before part-of
+	// became per component. Job names hash a template normalized to it, so existing Jobs keep their name.
+	legacyMigrationPartOf = "logic-platform"
 )
 
 // migrationTarget is one datastore migrated by its own Job, since the migrator takes a single datasource.
@@ -104,9 +108,11 @@ func migrationEnvVars(ds *logicv1.DatastoreSpec) []*corev1ac.EnvVarApplyConfigur
 // migrationJobName returns "{platform}-db-migrator-{datastore}-{hash}". Jobs are immutable, so the
 // name hashes the whole pod template: any change in behavior spawns a new Job. Secret values never
 // reach the template, only their name/key coordinates, so rotating a secret does not rerun the Job.
+// The operator-computed labels are not behavior, so the hash uses a normalized copy of the template
+// (see normalizeMigrationTemplate); the template it receives is not mutated.
 func migrationJobName(platformName, datastore string, template *corev1.PodTemplateSpec) string {
 	h := fnv.New32a()
-	data, _ := json.Marshal(template)
+	data, _ := json.Marshal(normalizeMigrationTemplate(template))
 	_, _ = h.Write(data)
 
 	suffix := fmt.Sprintf("-%08x", h.Sum32())
@@ -117,6 +123,20 @@ func migrationJobName(platformName, datastore string, template *corev1.PodTempla
 	return base + suffix
 }
 
+// normalizeMigrationTemplate returns a copy of the template as it was hashed before the component
+// labels existed: without component and version, and with the legacy constant part-of.
+// A future operator-computed label only needs adding here.
+func normalizeMigrationTemplate(template *corev1.PodTemplateSpec) *corev1.PodTemplateSpec {
+	normalized := template.DeepCopy()
+	if normalized.Labels == nil {
+		normalized.Labels = map[string]string{}
+	}
+	delete(normalized.Labels, LabelKeyComponent)
+	delete(normalized.Labels, LabelKeyVersion)
+	normalized.Labels[LabelKeyPartOf] = legacyMigrationPartOf
+	return normalized
+}
+
 func buildMigrationJob(plat *logicv1.ClusterLogicPlatform, target migrationTarget) *batchv1.Job {
 	var app logicv1.ApplicationSpec
 	if plat.Spec.DBMigrator != nil {
@@ -125,9 +145,11 @@ func buildMigrationJob(plat *logicv1.ClusterLogicPlatform, target migrationTarge
 
 	labels := ChildLabels(plat)
 	labels[LabelMigrationDatastore] = target.Datastore
+	cfg := dbMigratorLabelConfig(plat)
+	podLabels := withComponentLabels(labels, cfg)
 
 	containerOpts := []ContainerOption{
-		WithDefaultImage(logicv1.DefaultDBMigratorImage()),
+		WithDefaultImage(logicv1.ResolveDBMigratorImage()),
 		WithEnvVars(migrationEnvVars(target.Spec)...),
 		WithEnvVars(envLiteral(MigrationIncludeEnvVar, strings.Join(target.Include, ","))),
 		func(c *corev1ac.ContainerApplyConfiguration) {
@@ -139,14 +161,14 @@ func buildMigrationJob(plat *logicv1.ClusterLogicPlatform, target migrationTarge
 		ps.WithRestartPolicy(corev1.RestartPolicyNever)
 	}}
 	template := convertTo[corev1.PodTemplateSpec](
-		toPodTemplateSpecACWithPodOpts(MigrationContainerName, &app, labels, containerOpts, podOpts...))
+		toPodTemplateSpecACWithPodOpts(MigrationContainerName, &app, podLabels, containerOpts, podOpts...))
 
 	backoff, deadline, ttl := migrationBackoffLimit, migrationActiveDeadlineSeconds, migrationTTLSecondsAfterFinished
 	return &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:            migrationJobName(plat.Name, target.Datastore, template),
 			Namespace:       plat.Spec.TargetNamespace,
-			Labels:          labels,
+			Labels:          objectLabels(labels, cfg),
 			OwnerReferences: []metav1.OwnerReference{OwnerRefStandard(plat, logicv1.ClusterLogicPlatformKind)},
 		},
 		Spec: batchv1.JobSpec{

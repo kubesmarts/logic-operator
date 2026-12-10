@@ -51,12 +51,13 @@ func (c *vectorComponent) reconcileVector(ctx context.Context, plat *logicv1.Clu
 }
 
 func (c *vectorComponent) applyVectorDaemonSet(ctx context.Context, plat *logicv1.ClusterLogicPlatform) error {
+	cfg := vectorLabelConfig(plat)
 	childLabels := ChildLabelsInstance(plat, vectorNameCLP(plat))
 	vectorSelector := SelectorLabels(vectorNameCLP(plat))
-	vectorLabels := MergeMaps(childLabels, vectorSelector)
+	vectorLabels := MergeMaps(withComponentLabels(childLabels, cfg), vectorSelector)
 
 	containerOpts := []ContainerOption{
-		WithDefaultImage(logicv1.DefaultVectorImage()),
+		WithDefaultImage(logicv1.ResolveVectorImage()),
 		WithVectorEnvVarsCLP(plat),
 		WithVectorVolumeMounts(),
 		VectorProbes(),
@@ -83,7 +84,7 @@ func (c *vectorComponent) applyVectorDaemonSet(ctx context.Context, plat *logicv
 				WithEffect(corev1.TaintEffectNoSchedule))
 
 	daemonSet := appsv1ac.DaemonSet(vectorNameCLP(plat), plat.Spec.TargetNamespace).
-		WithLabels(childLabels).
+		WithLabels(objectLabels(childLabels, cfg)).
 		WithOwnerReferences(OwnerRef(plat, logicv1.ClusterLogicPlatformKind)).
 		WithSpec(spec)
 
@@ -95,7 +96,7 @@ func (c *vectorComponent) applyVectorService(ctx context.Context, plat *logicv1.
 	vectorSelector := SelectorLabels(vectorNameCLP(plat))
 
 	svc := corev1ac.Service(vectorNameCLP(plat), plat.Spec.TargetNamespace).
-		WithLabels(childLabels).
+		WithLabels(objectLabels(childLabels, vectorLabelConfig(plat))).
 		WithOwnerReferences(OwnerRef(plat, logicv1.ClusterLogicPlatformKind)).
 		WithSpec(
 			corev1ac.ServiceSpec().
@@ -119,7 +120,7 @@ func (c *vectorComponent) applyVectorService(ctx context.Context, plat *logicv1.
 
 func (c *vectorComponent) reconcileVectorRBAC(ctx context.Context, plat *logicv1.ClusterLogicPlatform) error {
 	rbacName := vectorNameCLP(plat)
-	childLabels := ChildLabelsInstance(plat, rbacName)
+	childLabels := objectLabels(ChildLabelsInstance(plat, rbacName), vectorLabelConfig(plat))
 	isController := true
 	ownerRef := metav1.OwnerReference{
 		APIVersion:         logicv1.GroupVersion.String(),
@@ -170,7 +171,7 @@ func (c *vectorComponent) reconcileVectorRBAC(ctx context.Context, plat *logicv1
 
 func (c *vectorComponent) applyVectorConfigMap(ctx context.Context, plat *logicv1.ClusterLogicPlatform) error {
 	cmName := vectorNameCLP(plat)
-	childLabels := ChildLabelsInstance(plat, cmName)
+	childLabels := objectLabels(ChildLabelsInstance(plat, cmName), vectorLabelConfig(plat))
 	cm := corev1ac.ConfigMap(cmName, plat.Spec.TargetNamespace).
 		WithLabels(childLabels).
 		WithOwnerReferences(OwnerRef(plat, logicv1.ClusterLogicPlatformKind)).
@@ -252,6 +253,13 @@ func (c *vectorComponent) updateVectorStatus(ctx context.Context, plat *logicv1.
 	// Check if DaemonSet is ready (all desired pods are ready)
 	isReady := ds.Status.DesiredNumberScheduled == ds.Status.NumberReady && ds.Status.DesiredNumberScheduled > 0
 	plat.Status.Vector.Ready = isReady
+
+	plat.Status.Vector.Image, plat.Status.Vector.ImageDigest, err = observeWorkloadImage(ctx, c.Client, plat.Spec.TargetNamespace,
+		&ds.Spec.Template.Spec, ContainerNameVector, SelectorLabels(vectorNameCLP(plat)),
+		plat.Status.Vector.Image, plat.Status.Vector.ImageDigest, true)
+	if err != nil {
+		return err
+	}
 
 	// Set MetricsEndpoint
 	plat.Status.Vector.MetricsEndpoint = fmt.Sprintf(

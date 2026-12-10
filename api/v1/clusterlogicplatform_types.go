@@ -110,6 +110,12 @@ type DatastoreMigrationStatus struct {
 	// Streams reports the outcome per schema stream, parsed from the migrator's termination message.
 	// +optional
 	Streams []MigrationStreamStatus `json:"streams,omitempty"`
+	// Image is the image configured on the migration Job container.
+	// +optional
+	Image string `json:"image,omitempty"`
+	// ImageDigest is the digest of the image reported by the Job pods.
+	// +optional
+	ImageDigest string `json:"imageDigest,omitempty"`
 }
 
 // MigrationStreamStatus is one schema stream's result within a migration Job.

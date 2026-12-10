@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	logicv1 "github.com/kubesmarts/logic-operator/api/v1"
+	"github.com/kubesmarts/logic-operator/api/version"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -51,8 +52,8 @@ func reconcileDefAndFetch(ctx context.Context, r *LogicFlowDefinitionReconciler,
 	return &def
 }
 
-func validFlowJSON(name, version, namespace string) []byte {
-	return []byte(`{"document":{"dsl":"1.0.0","namespace":"` + namespace + `","name":"` + name + `","version":"` + version + `"},"do":[{"noop":{"call":"http","with":{"method":"get","endpoint":"http://example.com"}}}]}`)
+func validFlowJSON(name, wfVersion, namespace string) []byte {
+	return []byte(`{"document":{"dsl":"1.0.0","namespace":"` + namespace + `","name":"` + name + `","version":"` + wfVersion + `"},"do":[{"noop":{"call":"http","with":{"method":"get","endpoint":"http://example.com"}}}]}`)
 }
 
 func createDefinition(ctx context.Context, name, runtimeRef string, flowJSON []byte) types.NamespacedName {
@@ -145,10 +146,24 @@ var _ = Describe("LogicFlowDefinition Controller", func() {
 
 			Expect(cm.Labels).To(HaveKeyWithValue(testLabelKeyName, defName))
 			Expect(cm.Labels).To(HaveKeyWithValue(testLabelKeyManagedBy, LabelManagedBy))
-			Expect(cm.Labels).To(HaveKeyWithValue("app.kubernetes.io/part-of", LabelPartOf))
+			Expect(cm.Labels).To(HaveKeyWithValue(LabelKeyPartOf, rtName))
+			Expect(cm.Labels).To(HaveKeyWithValue(LabelKeyComponent, ComponentDefinition))
+			Expect(cm.Labels).To(HaveKeyWithValue(LabelKeyVersion, "1.0.0"))
+			Expect(cm.Labels).To(HaveKeyWithValue(LabelKeyOperatorVersion, version.GetOperatorVersion()))
 			Expect(cm.Labels).To(HaveKeyWithValue(logicv1.LabelRuntimeRef, rtName))
 			Expect(cm.Labels).To(HaveKeyWithValue(logicv1.LabelWorkflowName, "payment-processor"))
 			Expect(cm.Labels).To(HaveKeyWithValue(logicv1.LabelWorkflowVersion, "1.0.0"))
+		})
+
+		It("should stamp only the operator-version label on the LogicFlowDefinition CR", func() {
+			reconcileDefAndFetch(ctx, r, defNN)
+
+			var def logicv1.LogicFlowDefinition
+			Expect(k8sClient.Get(ctx, defNN, &def)).To(Succeed())
+			Expect(def.Labels).To(HaveKeyWithValue(LabelKeyOperatorVersion, version.GetOperatorVersion()))
+			Expect(def.Labels).NotTo(HaveKey(testLabelKeyManagedBy))
+			Expect(def.Labels).NotTo(HaveKey(LabelKeyComponent))
+			Expect(def.Labels).NotTo(HaveKey(LabelKeyVersion))
 		})
 
 		It("should set owner references on the ConfigMap", func() {

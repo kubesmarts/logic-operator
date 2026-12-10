@@ -197,6 +197,12 @@ type DataIndexServiceStatus struct {
 	// URL is the external Data Index URL; set when spec.dataIndex.ingress is enabled.
 	// +optional
 	URL string `json:"url,omitempty"`
+	// Image is the image configured on the Data Index container.
+	// +optional
+	Image string `json:"image,omitempty"`
+	// ImageDigest is the digest of the image reported by the running pods.
+	// +optional
+	ImageDigest string `json:"imageDigest,omitempty"`
 }
 
 // ReplicaStatus shows the current state of replicas for a deployment.
@@ -222,6 +228,12 @@ type VectorStatus struct {
 	// MetricsEndpoint is the internal cluster URL for Vector's Prometheus metrics.
 	// +optional
 	MetricsEndpoint string `json:"metricsEndpoint,omitempty"`
+	// Image is the image configured on the Vector container.
+	// +optional
+	Image string `json:"image,omitempty"`
+	// ImageDigest is the digest of the image reported by the running pods.
+	// +optional
+	ImageDigest string `json:"imageDigest,omitempty"`
 }
 
 // PersistenceConfigStatus reports persistence reference validation and, when available,
@@ -274,4 +286,12 @@ type WorkflowGatewayStatus struct {
 	// URL is the external gateway URL; set when spec.gateway.ingress is enabled.
 	// +optional
 	URL string `json:"url,omitempty"`
+
+	// Image is the image configured on the gateway container.
+	// +optional
+	Image string `json:"image,omitempty"`
+
+	// ImageDigest is the digest of the image reported by the running pods.
+	// +optional
+	ImageDigest string `json:"imageDigest,omitempty"`
 }

@@ -8,6 +8,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/kubesmarts/logic-operator/api/version"
 	"github.com/kubesmarts/logic-operator/test/utils"
 )
 
@@ -81,6 +82,63 @@ func logicFlowRuntimeLifecycleTests() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(output).To(ContainSubstring("quarkus-flow-runner"))
 			Expect(output).To(ContainSubstring("minimal"))
+		})
+
+		It("should label the workload and record the observed image in status", func() {
+			const (
+				operatorVersionLabel = "logic.kubesmarts.org/operator-version"
+				versionLabel         = "app.kubernetes.io/version"
+				componentLabel       = "app.kubernetes.io/component"
+				partOfLabel          = "app.kubernetes.io/part-of"
+			)
+			objectLabels := map[string]string{
+				componentLabel:                 "runner",
+				versionLabel:                   version.GetQuarkusFlowRunnerVersion(),
+				operatorVersionLabel:           version.GetOperatorVersion(),
+				"app.kubernetes.io/name":       testRuntimeName,
+				"app.kubernetes.io/managed-by": "logic-operator",
+			}
+			podLabels := map[string]string{
+				componentLabel:                 "runner",
+				versionLabel:                   version.GetQuarkusFlowRunnerVersion(),
+				"app.kubernetes.io/name":       testRuntimeName,
+				"app.kubernetes.io/managed-by": "logic-operator",
+			}
+
+			By("verifying the Deployment and Service metadata labels")
+			Eventually(func(g Gomega) {
+				expectLabels(g, ".metadata.labels", objectLabels, []string{partOfLabel}, "deployment", testRuntimeName, "-n", namespace)
+				expectLabels(g, ".metadata.labels", objectLabels, []string{partOfLabel}, "service", testRuntimeName, "-n", namespace)
+			}).Should(Succeed())
+
+			By("verifying the pod template and the running pod do not carry the operator version")
+			Eventually(func(g Gomega) {
+				expectLabels(g, ".spec.template.metadata.labels", podLabels, []string{operatorVersionLabel, partOfLabel},
+					"deployment", testRuntimeName, "-n", namespace)
+				expectLabels(g, ".items[0].metadata.labels", podLabels, []string{operatorVersionLabel, partOfLabel},
+					"pods", "-l", "app.kubernetes.io/name="+testRuntimeName, "-n", namespace)
+			}).Should(Succeed())
+
+			By("verifying the LogicFlowRuntime CR only gets the operator version and keeps its user labels")
+			Eventually(func(g Gomega) {
+				// The sample CR carries managed-by=kustomize; the operator must leave it untouched.
+				expectLabels(g, ".metadata.labels", map[string]string{
+					operatorVersionLabel:           version.GetOperatorVersion(),
+					"app.kubernetes.io/managed-by": "kustomize",
+				}, []string{versionLabel, componentLabel, partOfLabel}, "logicflowruntime", testRuntimeName, "-n", namespace)
+			}).Should(Succeed())
+
+			By("verifying the status records the deployed image and its digest")
+			Eventually(func(g Gomega) {
+				deployed, err := kubectlJSONPath("{.spec.template.spec.containers[0].image}", "deployment", testRuntimeName, "-n", namespace)
+				g.Expect(err).NotTo(HaveOccurred())
+				recorded, err := kubectlJSONPath("{.status.image}", "logicflowruntime", testRuntimeName, "-n", namespace)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(recorded).To(Equal(deployed))
+				digest, err := kubectlJSONPath("{.status.imageDigest}", "logicflowruntime", testRuntimeName, "-n", namespace)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(digest).To(MatchRegexp(`^sha256:[a-f0-9]{64}$`))
+			}, 3*time.Minute).Should(Succeed())
 		})
 
 		It("should reach Ready phase in status", func() {

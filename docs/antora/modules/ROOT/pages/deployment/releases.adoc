@@ -50,7 +50,44 @@ GATEWAY_VERSION ?= {workflow-gateway-version}
 DATA_INDEX_VERSION ?= {data-index-version}
 QUARKUS_FLOW_RUNNER_VERSION ?= {quarkus-flow-runner-version}
 DB_MIGRATOR_VERSION ?= {db-migrator-version}
+VECTOR_VERSION ?= {vector-version}
+DATA_INDEX_IMAGE_FLAVOR ?= postgresql
+VECTOR_IMAGE ?= timberio/vector:$(VECTOR_VERSION)-distroless-libc
 ----
+
+Version variables hold only the semantic version. The packaging flavor of an image tag is not part of the version: the published Data Index image is tagged `$\{DATA_INDEX_VERSION}-$\{DATA_INDEX_IMAGE_FLAVOR}` (for example `{data-index-version}-postgresql`). Vector is an upstream image, so `VECTOR_IMAGE` is an explicit value that defaults to the Vector version and can be overridden on its own, for example to point at a mirror.
+
+[#related-images]
+=== Related images
+
+The manager Deployment declares one `RELATED_IMAGE_*` environment variable per component image, so OLM lists them in the bundle CSV `spec.relatedImages`:
+
+[cols="2,3",options="header"]
+|===
+|Variable |Component
+
+|`RELATED_IMAGE_LOGIC_DATA_INDEX`
+|Data Index
+
+|`RELATED_IMAGE_WORKFLOW_GATEWAY`
+|Workflow Gateway
+
+|`RELATED_IMAGE_LOGIC_DB_MIGRATOR`
+|DB Migrator
+
+|`RELATED_IMAGE_VECTOR`
+|Vector
+
+|`RELATED_IMAGE_LOGIC_FLOW_RUNNER_MINIMAL`
+|Quarkus Flow Runner, minimal variant
+
+|`RELATED_IMAGE_LOGIC_FLOW_RUNNER_STANDARD`
+|Quarkus Flow Runner, standard variant
+|===
+
+The values in `config/manager/manager.yaml` are generated from `versions.mk` by `make related-images`, which `make deploy`, `make build-installer`, `make kind-deploy` and `make bundle` run first. They must equal the fallback images built into the operator, which are used when a variable is unset.
+
+OLM releases substitute digest-pinned references (`...@sha256:...`) for these values. The operator only reads the variables; it never derives versions from them. The `app.kubernetes.io/version` label always carries the component version built into the operator, or `custom` when a resource sets its own image.
 
 `versions.mk` also pins `LOGIC_APPS_REF` to the `logic-apps` tag that provides the Vector configuration (and the `logic-db-migrator` image, which follows the operator version). `make sync-configs` resolves that tag, so release builds do not pick up unreleased `logic-apps` changes. Bump it together with the versions above. To test against unreleased changes, run `make sync-configs LOGIC_APPS_REF=main`.
 
@@ -178,3 +215,4 @@ Neither workflow modifies repository settings, accepts a GitHub App token, or us
 == Helm charts and CRD upgrades
 
 Each release publishes `logic-operator` and `logic-operator-stack` as OCI charts under `ghcr.io/kubesmarts/charts`, and attaches the `.tgz` archives plus `crds.yaml` to the GitHub Release. The charts intentionally exclude CRDs. Apply the release's `crds.yaml` with `kubectl apply --server-side` before the first Helm install and before every `helm upgrade`. See xref:deployment/helm.adoc[Helm Installation] for the commands.
+

@@ -14,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	logicv1 "github.com/kubesmarts/logic-operator/api/v1"
+	"github.com/kubesmarts/logic-operator/api/version"
 )
 
 func testFlowRaw() runtime.RawExtension {
@@ -144,4 +145,29 @@ var _ = Describe("LogicFlowService Controller", func() {
 			"default-definition Ingress should pass the full path through without rewrite")
 	})
 
+	It("should label the Ingress and stamp operator-version on the LogicFlowService CR", func() {
+		reconciler := &LogicFlowServiceReconciler{
+			Client: k8sClient,
+			Scheme: k8sClient.Scheme(),
+		}
+
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: svcNN})
+		Expect(err).NotTo(HaveOccurred())
+
+		var ingress networkingv1.Ingress
+		Expect(k8sClient.Get(ctx, svcNN, &ingress)).To(Succeed())
+		Expect(ingress.Labels).To(HaveKeyWithValue(testLabelKeyName, svcName))
+		Expect(ingress.Labels).To(HaveKeyWithValue(testLabelKeyManagedBy, LabelManagedBy))
+		Expect(ingress.Labels).To(HaveKeyWithValue(LabelKeyComponent, ComponentService))
+		Expect(ingress.Labels).To(HaveKeyWithValue(LabelKeyPartOf, rtName))
+		Expect(ingress.Labels).To(HaveKeyWithValue(LabelKeyOperatorVersion, version.GetOperatorVersion()))
+		Expect(ingress.Labels).NotTo(HaveKey(LabelKeyVersion))
+
+		var svc logicv1.LogicFlowService
+		Expect(k8sClient.Get(ctx, svcNN, &svc)).To(Succeed())
+		Expect(svc.Labels).To(HaveKeyWithValue(LabelKeyOperatorVersion, version.GetOperatorVersion()))
+		Expect(svc.Labels).NotTo(HaveKey(testLabelKeyManagedBy))
+		Expect(svc.Labels).NotTo(HaveKey(LabelKeyComponent))
+		Expect(svc.Labels).NotTo(HaveKey(LabelKeyVersion))
+	})
 })
