@@ -84,7 +84,7 @@ func ingressForService(
 	applyIngressTLS(svc, spec)
 
 	return networkingv1ac.Ingress(svc.Name, svc.Namespace).
-		WithLabels(ChildLabels(svc)).
+		WithLabels(serviceLabels(svc, rt)).
 		WithAnnotations(annotations).
 		WithOwnerReferences(OwnerRef(svc, logicv1.LogicFlowServiceKind)).
 		WithSpec(spec)
@@ -130,7 +130,7 @@ func canaryIngressForService(
 
 	name := svc.Name + "-canary"
 	return networkingv1ac.Ingress(name, svc.Namespace).
-		WithLabels(ChildLabels(svc)).
+		WithLabels(serviceLabels(svc, rt)).
 		WithAnnotations(annotations).
 		WithOwnerReferences(OwnerRef(svc, logicv1.LogicFlowServiceKind)).
 		WithSpec(spec)
@@ -174,7 +174,7 @@ func directVersionIngress(
 
 	name := svc.Name + "-direct"
 	return networkingv1ac.Ingress(name, svc.Namespace).
-		WithLabels(ChildLabels(svc)).
+		WithLabels(serviceLabels(svc, rt)).
 		WithAnnotations(annotations).
 		WithOwnerReferences(OwnerRef(svc, logicv1.LogicFlowServiceKind)).
 		WithSpec(spec)
@@ -196,7 +196,7 @@ func routeForDefault(
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        svc.Name,
 			Namespace:   svc.Namespace,
-			Labels:      ChildLabels(svc),
+			Labels:      serviceLabels(svc, rt),
 			Annotations: annotations,
 			OwnerReferences: []metav1.OwnerReference{
 				ownerRefStandard(svc),
@@ -290,7 +290,7 @@ func httpRouteForService(
 	}
 
 	return gatewayv1ac.HTTPRoute(svc.Name, svc.Namespace).
-		WithLabels(ChildLabels(svc)).
+		WithLabels(serviceLabels(svc, rt)).
 		WithAnnotations(svc.Spec.Ingress.Annotations).
 		WithOwnerReferences(OwnerRef(svc, logicv1.LogicFlowServiceKind)).
 		WithSpec(spec)

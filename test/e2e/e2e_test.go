@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -319,4 +320,33 @@ type tokenRequest struct {
 	Status struct {
 		Token string `json:"token"`
 	} `json:"status"`
+}
+
+// kubectlJSONPath returns the trimmed result of `kubectl get <args> -o jsonpath=<path>`.
+func kubectlJSONPath(path string, args ...string) (string, error) {
+	cmdArgs := append([]string{"get"}, args...)
+	cmdArgs = append(cmdArgs, "-o", "jsonpath="+path)
+	out, err := utils.Run(exec.Command("kubectl", cmdArgs...))
+	return strings.TrimSpace(out), err
+}
+
+// labelJSONPath returns the jsonpath of a label of the object at prefix, e.g. ".metadata.labels"
+// or ".spec.template.metadata.labels". Dots in the label key are escaped.
+func labelJSONPath(prefix, key string) string {
+	return "{" + prefix + "." + strings.ReplaceAll(key, ".", "\\.") + "}"
+}
+
+// expectLabels asserts that the object at prefix carries the wanted labels and that every
+// label named in absent is missing. Use it for Deployments, Pods, Services and Jobs.
+func expectLabels(g Gomega, prefix string, want map[string]string, absent []string, args ...string) {
+	for key, value := range want {
+		got, err := kubectlJSONPath(labelJSONPath(prefix, key), args...)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(got).To(Equal(value), "%s %s label %s", strings.Join(args, " "), prefix, key)
+	}
+	for _, key := range absent {
+		got, err := kubectlJSONPath(labelJSONPath(prefix, key), args...)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(got).To(BeEmpty(), "%s %s label %s must be absent", strings.Join(args, " "), prefix, key)
+	}
 }

@@ -125,9 +125,11 @@ func buildMigrationJob(plat *logicv1.ClusterLogicPlatform, target migrationTarge
 
 	labels := ChildLabels(plat)
 	labels[LabelMigrationDatastore] = target.Datastore
+	cfg := dbMigratorLabelConfig(plat)
+	podLabels := withComponentLabels(labels, cfg)
 
 	containerOpts := []ContainerOption{
-		WithDefaultImage(logicv1.DefaultDBMigratorImage()),
+		WithDefaultImage(logicv1.ResolveDBMigratorImage()),
 		WithEnvVars(migrationEnvVars(target.Spec)...),
 		WithEnvVars(envLiteral(MigrationIncludeEnvVar, strings.Join(target.Include, ","))),
 		func(c *corev1ac.ContainerApplyConfiguration) {
@@ -139,14 +141,14 @@ func buildMigrationJob(plat *logicv1.ClusterLogicPlatform, target migrationTarge
 		ps.WithRestartPolicy(corev1.RestartPolicyNever)
 	}}
 	template := convertTo[corev1.PodTemplateSpec](
-		toPodTemplateSpecACWithPodOpts(MigrationContainerName, &app, labels, containerOpts, podOpts...))
+		toPodTemplateSpecACWithPodOpts(MigrationContainerName, &app, podLabels, containerOpts, podOpts...))
 
 	backoff, deadline, ttl := migrationBackoffLimit, migrationActiveDeadlineSeconds, migrationTTLSecondsAfterFinished
 	return &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:            migrationJobName(plat.Name, target.Datastore, template),
 			Namespace:       plat.Spec.TargetNamespace,
-			Labels:          labels,
+			Labels:          objectLabels(labels, cfg),
 			OwnerReferences: []metav1.OwnerReference{OwnerRefStandard(plat, logicv1.ClusterLogicPlatformKind)},
 		},
 		Spec: batchv1.JobSpec{

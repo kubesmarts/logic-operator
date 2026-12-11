@@ -70,6 +70,10 @@ func (r *LogicFlowDefinitionReconciler) Reconcile(ctx context.Context, req ctrl.
 	if err := r.Get(ctx, req.NamespacedName, &def); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+	if err := ensureOperatorVersionLabel(ctx, r.Client, &def); err != nil {
+		log.Error(err, "failed to stamp operator version label")
+		return ctrl.Result{}, err
+	}
 
 	// Parse flow document
 	wf, err := def.Spec.ParseFlow()
@@ -166,6 +170,7 @@ func (r *LogicFlowDefinitionReconciler) applyConfigMap(ctx context.Context, def 
 	childLabels[logicv1.LabelWorkflowName] = wf.Document.Name
 	childLabels[logicv1.LabelWorkflowVersion] = wf.Document.Version
 	childLabels[logicv1.LabelWorkflowNamespace] = def.Namespace
+	childLabels = WithOperatorVersion(MergeMaps(childLabels, definitionLabels(def, wf.Document.Version)))
 
 	flowYAML, err := sigsyaml.Marshal(wf)
 	if err != nil {

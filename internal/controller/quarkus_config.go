@@ -20,10 +20,6 @@ func schedName(rt *logicv1.LogicFlowRuntime) string {
 	return fmt.Sprintf("%s/%s", rt.Namespace, rt.Name)
 }
 
-func runnerImage(variant string) string {
-	return fmt.Sprintf("%s/%s:%s-%s", logicv1.FlowRunnerRegistry, logicv1.FlowRunnerImage, QuarkusFlowVersion, variant)
-}
-
 func QuarkusService(owner metav1.Object, ownerKind string) *corev1ac.ServiceApplyConfiguration {
 	return QuarkusServiceWithSelector(owner, ownerKind, SelectorLabels(owner.GetName()))
 }
@@ -58,9 +54,9 @@ func DefaultRunnerImage(persistence *logicv1.DatastoreSpec) ContainerOption {
 			return
 		}
 		if logicv1.HasPersistence(persistence) {
-			c.WithImage(runnerImage(logicv1.ImageVariantStandard))
+			c.WithImage(logicv1.ResolveFlowRunnerImage(logicv1.ImageVariantStandard))
 		} else {
-			c.WithImage(runnerImage(logicv1.ImageVariantMinimal))
+			c.WithImage(logicv1.ResolveFlowRunnerImage(logicv1.ImageVariantMinimal))
 		}
 	}
 }

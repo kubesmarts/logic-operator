@@ -189,15 +189,16 @@ Adding `gateway` to a `ClusterLogicPlatform` enables reconciliation of the follo
 * an optional Kubernetes Ingress or OpenShift Route, also named after the gateway.
 
 For this release, the default image is
-`quay.io/kubesmarts/workflow-gateway:{workflow-gateway-version}`. The admission webhook writes the
-gateway image version embedded in its build into the ClusterLogicPlatform spec unless
+`quay.io/kubesmarts/workflow-gateway:{workflow-gateway-version}`, taken from the operator's
+`RELATED_IMAGE_WORKFLOW_GATEWAY` variable or its built-in default, unless
 `gateway.application.image` overrides it. The replica field is left unset when omitted.
 The resulting Kubernetes Deployment starts at one replica, and leaving the field unset lets an
 HPA manage its scale. The operator updates `status.gateway` with readiness, child resource
-references, replica counts, and the external URL when one is configured and resolved.
-`ClusterLogicPlatform` aggregate readiness includes the gateway whenever `gateway` is present.
-The resolved image tag is stored in the ClusterLogicPlatform spec and will not automatically advance when
-the operator image is upgraded; update it explicitly to upgrade the gateway.
+references, replica counts, the observed `image` and `imageDigest`, and the external URL when one is
+configured and resolved. `ClusterLogicPlatform` aggregate readiness includes the gateway whenever
+`gateway` is present.
+Without an explicit image, the gateway follows the operator image when it is upgraded; set
+`gateway.application.image` to pin it.
 
 Removing `gateway` causes the controller to delete its managed resources. The gateway
 requires its cluster-wide ClusterRole to be installed with Logic Operator; the platform-specific

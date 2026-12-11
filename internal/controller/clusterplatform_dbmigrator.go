@@ -122,8 +122,17 @@ func (c *dbMigratorComponent) UpdateStatus(ctx context.Context, plat *logicv1.Cl
 }
 
 func (c *dbMigratorComponent) observeMigration(ctx context.Context, plat *logicv1.ClusterLogicPlatform, target migrationTarget) (logicv1.DatastoreMigrationStatus, error) {
-	jobName := buildMigrationJob(plat, target).Name
+	desired := buildMigrationJob(plat, target)
+	jobName := desired.Name
 	status := logicv1.DatastoreMigrationStatus{Datastore: target.Datastore, JobRef: jobName, Phase: logicv1.MigrationPhasePending}
+	// The recorded image and digest only carry over while the entry still tracks the same Job.
+	prev := previousMigration(plat, target.Datastore)
+	var prevImage, prevDigest string
+	if prev != nil && prev.JobRef == jobName {
+		prevImage, prevDigest = prev.Image, prev.ImageDigest
+	}
+	status.Image = containerImage(&desired.Spec.Template.Spec, MigrationContainerName)
+	status.ImageDigest = prevDigest
 
 	job, err := kubernetes.FindJob(ctx, c.Client, plat.Spec.TargetNamespace, jobName)
 	if err != nil {
@@ -131,9 +140,17 @@ func (c *dbMigratorComponent) observeMigration(ctx context.Context, plat *logicv
 	}
 	if job == nil {
 		if migrationSucceeded(plat, target.Datastore, jobName) {
-			return *previousMigration(plat, target.Datastore), nil
+			return *prev, nil
 		}
 		return status, nil
+	}
+
+	// Job pods vanish after the TTL, so a recorded digest is never cleared for lack of pods.
+	status.Image, status.ImageDigest, err = observeWorkloadImage(ctx, c.Client, job.Namespace,
+		&job.Spec.Template.Spec, MigrationContainerName, map[string]string{"job-name": job.Name},
+		prevImage, prevDigest, false)
+	if err != nil {
+		return status, err
 	}
 
 	finished, succeeded := kubernetes.JobHasFinished(job)

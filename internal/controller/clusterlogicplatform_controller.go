@@ -74,6 +74,9 @@ func (r *ClusterLogicPlatformReconciler) Reconcile(ctx context.Context, req ctrl
 	if err := r.Get(ctx, req.NamespacedName, &plat); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+	if err := ensureOperatorVersionLabel(ctx, r.Client, &plat); err != nil {
+		return ctrl.Result{}, err
+	}
 
 	// Check if target namespace exists
 	var targetNs corev1.Namespace

@@ -11,13 +11,17 @@ VERSION_LDFLAGS = -X $(VERSION_PACKAGE).gitCommit=$(GIT_COMMIT) \
 	-X $(VERSION_PACKAGE).workflowGatewayVersion=$(GATEWAY_VERSION) \
 	-X $(VERSION_PACKAGE).dataIndexVersion=$(DATA_INDEX_VERSION) \
 	-X $(VERSION_PACKAGE).quarkusFlowRunnerVersion=$(QUARKUS_FLOW_RUNNER_VERSION) \
-	-X $(VERSION_PACKAGE).dbMigratorVersion=$(DB_MIGRATOR_VERSION)
+	-X $(VERSION_PACKAGE).dbMigratorVersion=$(DB_MIGRATOR_VERSION) \
+	-X $(VERSION_PACKAGE).vectorVersion=$(VECTOR_VERSION) \
+	-X $(VERSION_PACKAGE).vectorImage=$(VECTOR_IMAGE)
 VERSION_BUILD_ARGS = --build-arg GIT_COMMIT=$(GIT_COMMIT) \
 	--build-arg OPERATOR_VERSION=$(OPERATOR_VERSION) \
 	--build-arg GATEWAY_VERSION=$(GATEWAY_VERSION) \
 	--build-arg DATA_INDEX_VERSION=$(DATA_INDEX_VERSION) \
 	--build-arg QUARKUS_FLOW_RUNNER_VERSION=$(QUARKUS_FLOW_RUNNER_VERSION) \
-	--build-arg DB_MIGRATOR_VERSION=$(DB_MIGRATOR_VERSION)
+	--build-arg DB_MIGRATOR_VERSION=$(DB_MIGRATOR_VERSION) \
+	--build-arg VECTOR_VERSION=$(VECTOR_VERSION) \
+	--build-arg VECTOR_IMAGE=$(VECTOR_IMAGE)
 
 # CHANNELS define the bundle channels used in the bundle.
 # Add a new line here if you would like to change its default config. (E.g CHANNELS = "candidate,fast,stable")
@@ -93,9 +97,9 @@ all: build
 
 .PHONY: print-versions
 print-versions: ## Print resolved release versions and source commit as key=value lines.
-	@printf 'operator_version=%s\ngateway_version=%s\ndata_index_version=%s\nquarkus_flow_runner_version=%s\ndb_migrator_version=%s\ngit_commit=%s\n' \
+	@printf 'operator_version=%s\ngateway_version=%s\ndata_index_version=%s\nquarkus_flow_runner_version=%s\ndb_migrator_version=%s\nvector_version=%s\nvector_image=%s\ngit_commit=%s\n' \
 		'$(OPERATOR_VERSION)' '$(GATEWAY_VERSION)' '$(DATA_INDEX_VERSION)' \
-		'$(QUARKUS_FLOW_RUNNER_VERSION)' '$(DB_MIGRATOR_VERSION)' '$(GIT_COMMIT)'
+		'$(QUARKUS_FLOW_RUNNER_VERSION)' '$(DB_MIGRATOR_VERSION)' '$(VECTOR_VERSION)' '$(VECTOR_IMAGE)' '$(GIT_COMMIT)'
 
 ##@ General
 
@@ -122,6 +126,7 @@ docs-versions: ## Generate Antora version attributes from versions.mk.
 		':data-index-version: $(DATA_INDEX_VERSION)' \
 		':quarkus-flow-runner-version: $(QUARKUS_FLOW_RUNNER_VERSION)' \
 		':db-migrator-version: $(DB_MIGRATOR_VERSION)' \
+		':vector-version: $(VECTOR_VERSION)' \
 		> $(DOCS_VERSION_ATTRIBUTES)
 	@awk -v v='$(OPERATOR_VERSION)' ' \
 		/^version:/ { print "version: " v; next } \
@@ -328,9 +333,9 @@ QUARKUS_FLOW_RUNNER_STANDARD_IMG ?= quay.io/quarkiverse/quarkus-flow-runner:$(QU
 QUARKUS_FLOW_RUNNER_IMG ?= $(QUARKUS_FLOW_RUNNER_STANDARD_IMG)
 POSTGRES_VERSION ?= 16-alpine
 POSTGRES_IMG ?= postgres:$(POSTGRES_VERSION)
-DATA_INDEX_IMG ?= quay.io/kubesmarts/logic-data-index:$(DATA_INDEX_VERSION)
+DATA_INDEX_IMG ?= quay.io/kubesmarts/logic-data-index:$(DATA_INDEX_VERSION)-$(DATA_INDEX_IMAGE_FLAVOR)
 DB_MIGRATOR_IMG ?= quay.io/kubesmarts/logic-db-migrator:$(DB_MIGRATOR_VERSION)
-VECTOR_IMG ?= timberio/vector:0.54.0-distroless-libc
+VECTOR_IMG ?= $(VECTOR_IMAGE)
 
 .PHONY: kind-create
 kind-create: ## Create a KIND cluster for local development.
@@ -375,7 +380,7 @@ kind-build-gateway: ## Build and load the configured gateway image into KIND.
 	@echo "Workflow gateway image loaded into KIND cluster."
 
 .PHONY: kind-deploy
-kind-deploy: generate kustomize ## Build, load, and deploy the operator into KIND.
+kind-deploy: generate kustomize related-images ## Build, load, and deploy the operator into KIND.
 	$(CONTAINER_TOOL) build $(VERSION_BUILD_ARGS) -t $(KIND_IMG) .
 	$(KIND) load docker-image $(KIND_IMG) --name $(KIND_DEV_CLUSTER)
 	cd config/manager && $(KUSTOMIZE) edit set image controller=$(KIND_IMG)
@@ -482,7 +487,7 @@ docker-buildx-gateway: ## Build and push docker image for the workflow gateway f
 	rm workflow-gateway/Dockerfile.cross
 
 .PHONY: build-installer
-build-installer: manifests generate kustomize ## Generate a consolidated YAML with CRDs and deployment.
+build-installer: manifests generate kustomize related-images ## Generate a consolidated YAML with CRDs and deployment.
 	mkdir -p dist
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	$(KUSTOMIZE) build config/default > dist/install.yaml
@@ -502,7 +507,7 @@ uninstall: manifests kustomize ## Uninstall CRDs from the K8s cluster specified 
 	$(KUSTOMIZE) build config/crd | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
 
 .PHONY: deploy
-deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config.
+deploy: manifests kustomize related-images ## Deploy controller to the K8s cluster specified in ~/.kube/config.
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	$(KUSTOMIZE) build config/default | $(KUBECTL) apply --server-side -f -
 
@@ -596,8 +601,26 @@ OPERATOR_SDK = $(shell which operator-sdk)
 endif
 endif
 
+# RELATED_IMAGES maps each RELATED_IMAGE_* variable of the manager Deployment to its default image.
+# Values derive from versions.mk and must equal the Go fallbacks in api/version (checked by api/v1 tests).
+# OLM releases substitute digest-pinned references; the operator only reads them and never parses versions.
+RELATED_IMAGES = \
+	RELATED_IMAGE_LOGIC_DATA_INDEX=$(DATA_INDEX_IMG) \
+	RELATED_IMAGE_WORKFLOW_GATEWAY=$(GATEWAY_IMG) \
+	RELATED_IMAGE_LOGIC_DB_MIGRATOR=$(DB_MIGRATOR_IMG) \
+	RELATED_IMAGE_VECTOR=$(VECTOR_IMG) \
+	RELATED_IMAGE_LOGIC_FLOW_RUNNER_MINIMAL=$(QUARKUS_FLOW_RUNNER_MINIMAL_IMG) \
+	RELATED_IMAGE_LOGIC_FLOW_RUNNER_STANDARD=$(QUARKUS_FLOW_RUNNER_STANDARD_IMG)
+
+.PHONY: related-images
+related-images: ## Refresh the RELATED_IMAGE_* env values in config/manager/manager.yaml from versions.mk.
+	@for pair in $(RELATED_IMAGES); do \
+		name=$${pair%%=*}; value=$${pair#*=}; \
+		sed -i.bak "/- name: $$name\$$/{n;s|value: .*|value: $$value|;}" config/manager/manager.yaml; \
+	done; rm -f config/manager/manager.yaml.bak
+
 .PHONY: bundle
-bundle: manifests kustomize operator-sdk ## Generate bundle manifests and metadata, then validate generated files.
+bundle: manifests kustomize operator-sdk related-images ## Generate bundle manifests and metadata, then validate generated files.
 	$(OPERATOR_SDK) generate kustomize manifests -q
 	cd config/manager && $(KUSTOMIZE) edit set image controller=$(IMG)
 	$(KUSTOMIZE) build config/manifests | $(OPERATOR_SDK) generate bundle $(BUNDLE_GEN_FLAGS)

@@ -4,8 +4,14 @@
 
 ### Added
 
+- Component images resolve from `RELATED_IMAGE_*` environment variables on the manager Deployment (OLM `spec.relatedImages`), falling back to the images built into the operator (#129).
+- Operator-managed objects carry `app.kubernetes.io/component`, `part-of` and `version` labels (`version` is `custom` for user-provided images), and `logic.kubesmarts.org/operator-version` on object metadata and custom resources (#114).
+- `ClusterLogicPlatform` component statuses and `LogicFlowRuntime` status report the observed `image` and `imageDigest` (#114).
+- Vector has its own `VECTOR_VERSION` and `VECTOR_IMAGE` build settings.
+
 ### Changed
 
+- `DATA_INDEX_VERSION` holds only the semantic version; the `-postgresql` flavor is applied when building the image tag. Published image tags are unchanged.
 - Workflow Gateway uses the Quarkus Flow 1.4.0 `/sync` endpoint for synchronous execution and no longer sends the deprecated `wait` parameter. Sync responses now contain the workflow output directly.
 - Workflow Gateway locates instances missing from its cache through the runner `discovery` endpoint before routing suspend, resume, and cancel.
 

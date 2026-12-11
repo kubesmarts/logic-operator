@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	logicv1 "github.com/kubesmarts/logic-operator/api/v1"
+	"github.com/kubesmarts/logic-operator/api/version"
 	appsv1 "k8s.io/api/apps/v1"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -21,6 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -88,7 +90,6 @@ func createFlowConfigMap(ctx context.Context, name, runtimeRef, workflowName, wo
 			Labels: map[string]string{
 				testLabelKeyName:             name,
 				testLabelKeyManagedBy:        LabelManagedBy,
-				"app.kubernetes.io/part-of":  LabelPartOf,
 				logicv1.LabelRuntimeRef:      runtimeRef,
 				logicv1.LabelWorkflowName:    workflowName,
 				logicv1.LabelWorkflowVersion: workflowVersion,
@@ -536,7 +537,7 @@ var _ = Describe("LogicFlowRuntime Controller", func() {
 			Expect(k8sClient.Get(ctx, nn, &dep)).To(Succeed())
 
 			c := mainContainer(&dep)
-			expectedImage := fmt.Sprintf("%s/%s:%s-%s", logicv1.FlowRunnerRegistry, logicv1.FlowRunnerImage, QuarkusFlowVersion, logicv1.ImageVariantMinimal)
+			expectedImage := logicv1.ResolveFlowRunnerImage(logicv1.ImageVariantMinimal)
 			Expect(c.Image).To(Equal(expectedImage))
 
 			Expect(c.LivenessProbe).NotTo(BeNil())
@@ -618,6 +619,115 @@ var _ = Describe("LogicFlowRuntime Controller", func() {
 			Expect(rt.Status.Phase).To(Equal(logicv1.ApplicationPhasePending))
 		})
 	})
+	Context("Component, part-of, version and operator-version labels", func() {
+		var nn types.NamespacedName
+		var r *LogicFlowRuntimeReconciler
+
+		BeforeEach(func() { r = newReconciler() })
+		AfterEach(func() { deleteRuntime(ctx, nn) })
+
+		It("stamps operator-version on the CR, Deployment and Service but never on the pod template", func() {
+			nn = createRuntime(ctx, "test-labels-std", ephemeralSpec())
+			rt := reconcileAndFetch(ctx, r, nn)
+			Expect(rt.Labels).To(HaveKeyWithValue(LabelKeyOperatorVersion, version.GetOperatorVersion()))
+			Expect(rt.Labels).NotTo(HaveKey(LabelKeyManagedBy))
+			Expect(rt.Labels).NotTo(HaveKey(LabelKeyComponent))
+
+			var dep appsv1.Deployment
+			Expect(k8sClient.Get(ctx, nn, &dep)).To(Succeed())
+			var svc corev1.Service
+			Expect(k8sClient.Get(ctx, nn, &svc)).To(Succeed())
+			for _, labels := range []map[string]string{dep.Labels, svc.Labels} {
+				Expect(labels).To(HaveKeyWithValue(LabelKeyOperatorVersion, version.GetOperatorVersion()))
+				Expect(labels).To(HaveKeyWithValue(LabelKeyComponent, ComponentRunner))
+				Expect(labels).To(HaveKeyWithValue(LabelKeyVersion, version.GetQuarkusFlowRunnerVersion()))
+				Expect(labels).To(HaveKeyWithValue(testLabelKeyName, nn.Name))
+				Expect(labels).To(HaveKeyWithValue(testLabelKeyManagedBy, LabelManagedBy))
+				// standalone runtime: part-of is omitted
+				Expect(labels).NotTo(HaveKey(LabelKeyPartOf))
+			}
+
+			podLabels := dep.Spec.Template.Labels
+			Expect(podLabels).NotTo(HaveKey(LabelKeyOperatorVersion))
+			Expect(podLabels).To(HaveKeyWithValue(LabelKeyComponent, ComponentRunner))
+			Expect(podLabels).To(HaveKeyWithValue(LabelKeyVersion, version.GetQuarkusFlowRunnerVersion()))
+			Expect(dep.Spec.Selector.MatchLabels).To(Equal(SelectorLabels(nn.Name)))
+			Expect(rt.Status.Selector).To(Equal(labels.Set(SelectorLabels(nn.Name)).String()))
+		})
+
+		It("keeps the operator-version label off the pod template even when the CR carries it", func() {
+			nn = createRuntime(ctx, "test-labels-owner", ephemeralSpec())
+			rt := reconcileAndFetch(ctx, r, nn)
+			Expect(rt.Labels).To(HaveKeyWithValue(LabelKeyOperatorVersion, version.GetOperatorVersion()))
+
+			rt = reconcileAndFetch(ctx, r, nn)
+			Expect(rt.Labels).To(HaveKeyWithValue(LabelKeyOperatorVersion, version.GetOperatorVersion()))
+			var dep appsv1.Deployment
+			Expect(k8sClient.Get(ctx, nn, &dep)).To(Succeed())
+			Expect(dep.Spec.Template.Labels).NotTo(HaveKey(LabelKeyOperatorVersion))
+		})
+
+		It("stamps the version as custom when the user overrides the image", func() {
+			spec := ephemeralSpec()
+			spec.Image = "my-registry.io/my-runner:1.0"
+			nn = createRuntime(ctx, "test-labels-custom", spec)
+			reconcileAndFetch(ctx, r, nn)
+
+			var dep appsv1.Deployment
+			Expect(k8sClient.Get(ctx, nn, &dep)).To(Succeed())
+			Expect(dep.Labels).To(HaveKeyWithValue(LabelKeyVersion, LabelVersionCustom))
+			Expect(dep.Spec.Template.Labels).To(HaveKeyWithValue(LabelKeyVersion, LabelVersionCustom))
+		})
+
+		It("resolves the runner image from RELATED_IMAGE_* and keeps the canonical version label", func() {
+			const minimalImage = "registry.example.com/runner@sha256:0000000000000000000000000000000000000000000000000000000000000004"
+			GinkgoT().Setenv(logicv1.EnvRelatedImageFlowRunnerMinimal, minimalImage)
+			nn = createRuntime(ctx, "test-labels-related", ephemeralSpec())
+			reconcileAndFetch(ctx, r, nn)
+
+			var dep appsv1.Deployment
+			Expect(k8sClient.Get(ctx, nn, &dep)).To(Succeed())
+			Expect(mainContainer(&dep).Image).To(Equal(minimalImage))
+			Expect(dep.Labels).To(HaveKeyWithValue(LabelKeyVersion, version.GetQuarkusFlowRunnerVersion()))
+			Expect(dep.Spec.Template.Labels).To(HaveKeyWithValue(LabelKeyVersion, version.GetQuarkusFlowRunnerVersion()))
+			for k, v := range dep.Labels {
+				Expect(validation.IsValidLabelValue(v)).To(BeEmpty(), k)
+			}
+		})
+
+		It("keeps name, instance, managed-by and the selectors unchanged", func() {
+			nn = createRuntime(ctx, "test-labels-regression", ephemeralSpec())
+			rt := reconcileAndFetch(ctx, r, nn)
+
+			var dep appsv1.Deployment
+			Expect(k8sClient.Get(ctx, nn, &dep)).To(Succeed())
+			var svc corev1.Service
+			Expect(k8sClient.Get(ctx, nn, &svc)).To(Succeed())
+			for _, labels := range []map[string]string{dep.Labels, dep.Spec.Template.Labels, svc.Labels} {
+				Expect(labels).To(HaveKeyWithValue(testLabelKeyName, nn.Name))
+				Expect(labels).To(HaveKeyWithValue(testLabelKeyManagedBy, LabelManagedBy))
+			}
+			Expect(dep.Spec.Selector.MatchLabels).To(Equal(SelectorLabels(nn.Name)))
+			Expect(svc.Spec.Selector).To(Equal(SelectorLabels(nn.Name)))
+			Expect(rt.Status.Selector).To(Equal(labels.Set(SelectorLabels(nn.Name)).String()))
+		})
+
+		It("uses the user part-of label when the runtime has no platformRef", func() {
+			nn = types.NamespacedName{Name: "test-labels-partof", Namespace: testNamespace}
+			rt := &logicv1.LogicFlowRuntime{
+				ObjectMeta: metav1.ObjectMeta{Name: nn.Name, Namespace: nn.Namespace, Labels: map[string]string{LabelKeyPartOf: "my-app"}},
+				Spec:       ephemeralSpec(),
+			}
+			Expect(k8sClient.Create(ctx, rt)).To(Succeed())
+			reconcileAndFetch(ctx, r, nn)
+
+			var dep appsv1.Deployment
+			Expect(k8sClient.Get(ctx, nn, &dep)).To(Succeed())
+			Expect(dep.Labels).To(HaveKeyWithValue(LabelKeyPartOf, "my-app"))
+			Expect(dep.Spec.Template.Labels).To(HaveKeyWithValue(LabelKeyPartOf, "my-app"))
+		})
+	})
+
 	Context("Platform runtime defaults", func() {
 		const platformName = "test-defaults-platform"
 		var r *LogicFlowRuntimeReconciler
@@ -755,7 +865,7 @@ var _ = Describe("LogicFlowRuntime Controller", func() {
 			Expect(k8sClient.Get(ctx, nn, &dep)).To(Succeed())
 			c := mainContainer(&dep)
 
-			expectedImage := fmt.Sprintf("%s/%s:%s-%s", logicv1.FlowRunnerRegistry, logicv1.FlowRunnerImage, QuarkusFlowVersion, logicv1.ImageVariantStandard)
+			expectedImage := logicv1.ResolveFlowRunnerImage(logicv1.ImageVariantStandard)
 			Expect(c.Image).To(Equal(expectedImage))
 		})
 
@@ -988,7 +1098,7 @@ var _ = Describe("LogicFlowRuntime Controller", func() {
 
 			var dep appsv1.Deployment
 			Expect(k8sClient.Get(ctx, nn, &dep)).To(Succeed())
-			Expect(mainContainer(&dep).Image).To(Equal(runnerImage(logicv1.ImageVariantMinimal)))
+			Expect(mainContainer(&dep).Image).To(Equal(logicv1.ResolveFlowRunnerImage(logicv1.ImageVariantMinimal)))
 
 			var rt logicv1.LogicFlowRuntime
 			Expect(k8sClient.Get(ctx, nn, &rt)).To(Succeed())

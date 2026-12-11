@@ -17,7 +17,18 @@
 
 package version
 
-const VectorVersion = "0.54.0-distroless-libc"
+import "fmt"
+
+const (
+	// DataIndexImageFlavor is the packaging flavor suffix of the Data Index image tag.
+	// It is not part of the semantic version.
+	DataIndexImageFlavor = "postgresql"
+
+	dataIndexRepository       = "quay.io/kubesmarts/logic-data-index"
+	workflowGatewayRepository = "quay.io/kubesmarts/workflow-gateway"
+	dbMigratorRepository      = "quay.io/kubesmarts/logic-db-migrator"
+	flowRunnerRepository      = "quay.io/quarkiverse/quarkus-flow-runner"
+)
 
 // These values are populated by the Go linker from versions.mk. Keep defaults
 // useful for builds that bypass the Makefile, but don't use them for releases.
@@ -28,6 +39,8 @@ var (
 	dataIndexVersion         = "unknown"
 	quarkusFlowRunnerVersion = "unknown"
 	dbMigratorVersion        = "unknown"
+	vectorVersion            = "unknown"
+	vectorImage              = "unknown"
 )
 
 // GetGitCommit gets the source revision used to build the operator.
@@ -62,4 +75,45 @@ func GetQuarkusFlowRunnerVersion() string {
 // this operator release.
 func GetDBMigratorVersion() string {
 	return dbMigratorVersion
+}
+
+// GetVectorVersion gets the Vector version bundled with this operator release.
+func GetVectorVersion() string {
+	return vectorVersion
+}
+
+// GetVectorImage gets the default Vector image reference. It is an explicit
+// value linked from versions.mk, not derived from the Vector version.
+func GetVectorImage() string {
+	return vectorImage
+}
+
+// DefaultDataIndexFallbackImage is the Data Index image used when RELATED_IMAGE_LOGIC_DATA_INDEX is unset.
+func DefaultDataIndexFallbackImage() string {
+	return fmt.Sprintf("%s:%s-%s", dataIndexRepository, dataIndexVersion, DataIndexImageFlavor)
+}
+
+// DefaultWorkflowGatewayFallbackImage is the Workflow Gateway image used when RELATED_IMAGE_WORKFLOW_GATEWAY is unset.
+func DefaultWorkflowGatewayFallbackImage() string {
+	return fmt.Sprintf("%s:%s", workflowGatewayRepository, workflowGatewayVersion)
+}
+
+// DefaultVectorFallbackImage is the Vector image used when RELATED_IMAGE_VECTOR is unset.
+func DefaultVectorFallbackImage() string {
+	return GetVectorImage()
+}
+
+// DefaultDBMigratorFallbackImage is the DB migrator image used when RELATED_IMAGE_LOGIC_DB_MIGRATOR is unset.
+func DefaultDBMigratorFallbackImage() string {
+	return fmt.Sprintf("%s:%s", dbMigratorRepository, dbMigratorVersion)
+}
+
+// DefaultFlowRunnerMinimalFallbackImage is the minimal runner image used when RELATED_IMAGE_LOGIC_FLOW_RUNNER_MINIMAL is unset.
+func DefaultFlowRunnerMinimalFallbackImage() string {
+	return fmt.Sprintf("%s:%s-minimal", flowRunnerRepository, quarkusFlowRunnerVersion)
+}
+
+// DefaultFlowRunnerStandardFallbackImage is the standard runner image used when RELATED_IMAGE_LOGIC_FLOW_RUNNER_STANDARD is unset.
+func DefaultFlowRunnerStandardFallbackImage() string {
+	return fmt.Sprintf("%s:%s-standard", flowRunnerRepository, quarkusFlowRunnerVersion)
 }

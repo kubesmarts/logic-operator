@@ -122,7 +122,6 @@ const FieldOwnerLogicOperator = "logic-operator"
 ```go
 const (
     LabelManagedBy = "logic-operator"
-    LabelPartOf    = "logic-platform"
 )
 
 func childLabels(owner metav1.Object) map[string]string {
@@ -132,7 +131,6 @@ func childLabels(owner metav1.Object) map[string]string {
     }
     labels["app.kubernetes.io/name"] = owner.GetName()
     labels["app.kubernetes.io/managed-by"] = LabelManagedBy
-    labels["app.kubernetes.io/part-of"] = LabelPartOf
     return labels
 }
 
@@ -147,6 +145,11 @@ func selectorLabels(owner metav1.Object) map[string]string {
 User labels from the CR's `metadata.labels` propagate to child resources, but operator labels
 always win on conflict. Selectors use only stable operator-controlled labels (selectors are
 immutable after creation).
+
+`app.kubernetes.io/component`, `part-of`, `version` and `logic.kubesmarts.org/operator-version` are
+not part of `childLabels`: they are computed per component by `ComponentLabels` and
+`WithOperatorVersion` in `internal/controller/labels.go`. `operator-version` goes on object metadata
+only, never on pod templates.
 
 ### Generating Apply Configurations for CRDs
 

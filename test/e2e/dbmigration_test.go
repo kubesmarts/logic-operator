@@ -9,6 +9,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/kubesmarts/logic-operator/api/version"
 	controller "github.com/kubesmarts/logic-operator/internal/controller"
 	"github.com/kubesmarts/logic-operator/test/utils"
 )
@@ -217,6 +218,42 @@ func dbMigrationTests() {
 			out, err := utils.Run(cmd)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(out).To(Equal("True"))
+		})
+
+		It("should label the migration Jobs and record their image in status", func() {
+			const operatorVersionLabel = "logic.kubesmarts.org/operator-version"
+			for _, ds := range []string{
+				controller.MigrationStreamRuntime,
+				controller.MigrationStreamQuartz,
+				controller.MigrationStreamDataIndex,
+			} {
+				var job string
+				Eventually(func(g Gomega) {
+					job = migrationJobRef(ds)
+					g.Expect(job).NotTo(BeEmpty(), "datastore %s", ds)
+				}, 2*time.Minute, 5*time.Second).Should(Succeed())
+
+				podLabels := map[string]string{
+					"app.kubernetes.io/component":  "db-migrator",
+					"app.kubernetes.io/part-of":    dbMigrationPlatformName,
+					"app.kubernetes.io/version":    version.GetDBMigratorVersion(),
+					"app.kubernetes.io/managed-by": "logic-operator",
+				}
+				objectLabels := map[string]string{operatorVersionLabel: version.GetOperatorVersion()}
+				for k, v := range podLabels {
+					objectLabels[k] = v
+				}
+				Eventually(func(g Gomega) {
+					expectLabels(g, ".metadata.labels", objectLabels, nil, "job", job, "-n", dbMigrationNamespace)
+					expectLabels(g, ".spec.template.metadata.labels", podLabels, []string{operatorVersionLabel}, "job", job, "-n", dbMigrationNamespace)
+				}).Should(Succeed(), "datastore %s", ds)
+
+				Eventually(func(g Gomega) {
+					deployed, err := kubectlJSONPath("{.spec.template.spec.containers[0].image}", "job", job, "-n", dbMigrationNamespace)
+					g.Expect(err).NotTo(HaveOccurred())
+					g.Expect(migrationStatusField(ds, "image")).To(Equal(deployed), "datastore %s", ds)
+				}).Should(Succeed())
+			}
 		})
 
 		// Migrations run online: a new Job does not stop workloads already running on the old schema.

@@ -1,9 +1,5 @@
 package controller
 
-import (
-	"github.com/kubesmarts/logic-operator/api/version"
-)
-
 const (
 	WorkflowMountPath = "/deployments/workflows"
 
@@ -22,7 +18,3 @@ const (
 
 	ClusterRoleDurable = "logic-operator-logic-flow-runtime-durable"
 )
-
-// QuarkusFlowVersion is the runner image version selected for this operator
-// build. It is kept as a package variable for callers that compose image tags.
-var QuarkusFlowVersion = version.GetQuarkusFlowRunnerVersion()

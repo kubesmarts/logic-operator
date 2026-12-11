@@ -22,8 +22,12 @@ kind: LogicFlowRuntime
 === Image and pull policy
 
 `image` optionally selects a runner image. When omitted, the operator uses the Quarkus Flow Runner
-version built into the operator (`{quarkus-flow-runner-version}` in this release). It selects the `minimal` variant when
+image from its `RELATED_IMAGE_LOGIC_FLOW_RUNNER_MINIMAL` or `RELATED_IMAGE_LOGIC_FLOW_RUNNER_STANDARD`
+variable, or the version built into the operator (`{quarkus-flow-runner-version}` in this release). It selects the `minimal` variant when
 no persistence is configured and the `standard` variant when PostgreSQL persistence is present.
+The webhook identifies the variant of an explicit image by exact match with those images, or by the
+`-minimal` or `-standard` tag suffix of a `quarkus-flow-runner` reference (any registry). Images whose
+variant cannot be determined, such as digest-only references, are not checked against the persistence mode.
 The minimal image is intended for in-memory execution; use the standard image for durable
 workflow state.
 
@@ -198,6 +202,9 @@ The runtime reports:
 
 |`leaseReplicas`
 |Desired Lease count when persistence is configured.
+
+|`image`, `imageDigest`
+|Runner image configured on the Deployment and its digest (`sha256:...`) reported by the running pods.
 
 |`conditions`
 |`DeploymentAvailable` and `ServiceReady`; `LeaseReady` is also reported with persistence.

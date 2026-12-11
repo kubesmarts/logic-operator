@@ -77,6 +77,10 @@ func (r *LogicFlowRuntimeReconciler) Reconcile(ctx context.Context, req ctrl.Req
 	if err := r.Get(ctx, req.NamespacedName, &rt); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+	if err := ensureOperatorVersionLabel(ctx, r.Client, &rt); err != nil {
+		log.Error(err, "failed to stamp operator version label")
+		return ctrl.Result{}, err
+	}
 	// Apply runtime defaults in the manager as well as admission so a runtime
 	// created before the webhook is ready still gets its expected replica count.
 	logicv1.ApplyLogicFlowRuntimeDefaults(&rt)
@@ -158,7 +162,7 @@ func (r *LogicFlowRuntimeReconciler) Reconcile(ctx context.Context, req ctrl.Req
 		return ctrl.Result{}, err
 	}
 
-	if err := r.applyService(ctx, &rt); err != nil {
+	if err := r.applyService(ctx, &rt, &app); err != nil {
 		log.Error(err, "failed to apply Service")
 		return ctrl.Result{}, err
 	}
@@ -188,6 +192,7 @@ func (r *LogicFlowRuntimeReconciler) listConfigMaps(ctx context.Context, rt *log
 // (the runtime spec merged with the platform defaults). The tunings adjust the timings of the
 // operator default probes; a probe defined by the runtime is never tuned.
 func (r *LogicFlowRuntimeReconciler) applyDeployment(ctx context.Context, rt *logicv1.LogicFlowRuntime, app *logicv1.ApplicationSpec, tunings probeTunings, configMaps []corev1.ConfigMap, eff *runtimePersistenceConfig) error {
+	cfg := runnerLabelConfig(rt, app)
 	childLabels := ChildLabels(rt)
 	var runtimeDatastore, quartzDatastore *logicv1.DatastoreSpec
 	if eff != nil {
@@ -211,7 +216,7 @@ func (r *LogicFlowRuntimeReconciler) applyDeployment(ctx context.Context, rt *lo
 	spec := ToDeploymentSpec(
 		ContainerNameRunner,
 		app,
-		childLabels,
+		withComponentLabels(childLabels, cfg),
 		SelectorLabels(rt.Name),
 		opts...,
 	)
@@ -223,7 +228,7 @@ func (r *LogicFlowRuntimeReconciler) applyDeployment(ctx context.Context, rt *lo
 		spec.WithStrategy(durableDeploymentStrategy(effectiveReplicas(&rt.Spec.ApplicationSpec)))
 	}
 	deployment := appsv1ac.Deployment(rt.Name, rt.Namespace).
-		WithLabels(childLabels).
+		WithLabels(objectLabels(childLabels, cfg)).
 		WithOwnerReferences(OwnerRef(rt, logicv1.LogicFlowRuntimeKind)).
 		WithSpec(spec)
 
@@ -450,8 +455,9 @@ func (r *LogicFlowRuntimeReconciler) updateStatusLeases(ctx context.Context, rt 
 	return nil
 }
 
-func (r *LogicFlowRuntimeReconciler) applyService(ctx context.Context, rt *logicv1.LogicFlowRuntime) error {
-	svc := QuarkusService(rt, logicv1.LogicFlowRuntimeKind)
+func (r *LogicFlowRuntimeReconciler) applyService(ctx context.Context, rt *logicv1.LogicFlowRuntime, app *logicv1.ApplicationSpec) error {
+	svc := QuarkusService(rt, logicv1.LogicFlowRuntimeKind).
+		WithLabels(objectLabels(ChildLabels(rt), runnerLabelConfig(rt, app)))
 	return r.Apply(ctx, svc, client.FieldOwner(FieldOwnerLogicOperator), client.ForceOwnership)
 }
 
@@ -525,6 +531,12 @@ func (r *LogicFlowRuntimeReconciler) updateStatusDeployment(ctx context.Context,
 
 	rt.Status.ReadyReplicas = deployment.Status.ReadyReplicas
 	rt.Status.Replicas = deployment.Status.Replicas
+	rt.Status.Image, rt.Status.ImageDigest, err = observeWorkloadImage(ctx, r.Client, rt.Namespace,
+		&deployment.Spec.Template.Spec, ContainerNameRunner, SelectorLabels(rt.Name),
+		rt.Status.Image, rt.Status.ImageDigest, true)
+	if err != nil {
+		return err
+	}
 	logicv1.SetCondition(&rt.Status.Conditions, logicv1.ConditionDeploymentAvailable, metav1.ConditionFalse, rt.Generation, logicv1.ReasonDeploymentProgressing, "")
 
 	for _, cond := range deployment.Status.Conditions {

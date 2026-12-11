@@ -21926,6 +21926,10 @@ spec:
                         x-kubernetes-map-type: atomic
                       graphqlEndpoint:
                         type: string
+                      image:
+                        type: string
+                      imageDigest:
+                        type: string
                       metricsEndpoint:
                         type: string
                       replicas:
@@ -21966,6 +21970,10 @@ spec:
                     items:
                       properties:
                         datastore:
+                          type: string
+                        image:
+                          type: string
+                        imageDigest:
                           type: string
                         jobRef:
                           type: string
@@ -22012,6 +22020,10 @@ spec:
                         type: string
                     type: object
                     x-kubernetes-map-type: atomic
+                  image:
+                    type: string
+                  imageDigest:
+                    type: string
                   ingressRef:
                     properties:
                       name:
@@ -22084,6 +22096,10 @@ spec:
                         type: string
                     type: object
                     x-kubernetes-map-type: atomic
+                  image:
+                    type: string
+                  imageDigest:
+                    type: string
                   metricsEndpoint:
                     type: string
                   ready:

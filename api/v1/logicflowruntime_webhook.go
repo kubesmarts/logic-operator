@@ -26,15 +26,10 @@ func ApplyLogicFlowRuntimeDefaults(obj *LogicFlowRuntime) {
 		obj.Spec.Replicas = new(int32(1))
 	}
 	if obj.Spec.PersistenceMode == nil {
-		// Default to Ephemeral, but override for known runner images with specific variants
+		// Default to Ephemeral, but use PlatformDB for runner images of the standard variant
 		mode := PersistenceModeEphemeral
-		if isKnownRunnerImage(obj.Spec.Image) {
-			// Known runner image: check variant suffix
-			if strings.HasSuffix(obj.Spec.Image, "-"+ImageVariantStandard) {
-				mode = PersistenceModePlatformDB
-			} else if strings.HasSuffix(obj.Spec.Image, "-"+ImageVariantMinimal) {
-				mode = PersistenceModeEphemeral
-			}
+		if variant, known := runnerImageVariant(obj.Spec.Image); known && variant == ImageVariantStandard {
+			mode = PersistenceModePlatformDB
 		}
 		obj.Spec.PersistenceMode = &mode
 	}
@@ -78,23 +73,50 @@ func HasPersistence(p *DatastoreSpec) bool {
 	return p != nil && p.PostgreSQL != nil
 }
 
-func isKnownRunnerImage(image string) bool {
-	return strings.HasPrefix(image, FlowRunnerRegistry+"/"+FlowRunnerImage+":")
+// runnerImageVariant resolves the runner variant of an image. It first matches the
+// operator's own resolved runner images exactly (covers digest-pinned and mirrored
+// images), then parses the reference: the last repository path segment must be
+// FlowRunnerImage and the tag must end with "-minimal" or "-standard". It returns
+// known=false when the variant cannot be determined.
+func runnerImageVariant(image string) (variant string, known bool) {
+	if image == "" {
+		return "", false
+	}
+	for _, v := range []string{ImageVariantMinimal, ImageVariantStandard} {
+		if image == ResolveFlowRunnerImage(v) {
+			return v, true
+		}
+	}
+
+	ref, _, _ := strings.Cut(image, "@")
+	repo, tag := ref, ""
+	lastSlash := strings.LastIndex(ref, "/")
+	if i := strings.LastIndex(ref, ":"); i > lastSlash {
+		repo, tag = ref[:i], ref[i+1:]
+	}
+	if repo[lastSlash+1:] != FlowRunnerImage {
+		return "", false
+	}
+	for _, v := range []string{ImageVariantMinimal, ImageVariantStandard} {
+		if strings.HasSuffix(tag, "-"+v) {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 func validateRunnerImage(obj *LogicFlowRuntime) field.ErrorList {
 	allErrs := field.ErrorList{}
-	if obj.Spec.Image != "" {
-		if !isKnownRunnerImage(obj.Spec.Image) {
-			return allErrs
-		}
-		fieldPath := field.NewPath("spec", "image")
-		if strings.HasSuffix(obj.Spec.Image, "-"+ImageVariantMinimal) && !IsEphemeral(obj) {
-			return field.ErrorList{field.Invalid(fieldPath, obj.Spec.Image, "configured image is the minimal variant and does not support persistence; set spec.persistenceMode=Ephemeral or use the standard image")}
-		}
-		if strings.HasSuffix(obj.Spec.Image, "-"+ImageVariantStandard) && IsEphemeral(obj) {
-			return field.ErrorList{field.Invalid(fieldPath, obj.Spec.Image, "configured image is the standard variant and requires persistence; set spec.persistenceMode=PlatformDB or use the minimal image")}
-		}
+	variant, known := runnerImageVariant(obj.Spec.Image)
+	if !known {
+		return allErrs
+	}
+	fieldPath := field.NewPath("spec", "image")
+	if variant == ImageVariantMinimal && !IsEphemeral(obj) {
+		return field.ErrorList{field.Invalid(fieldPath, obj.Spec.Image, "configured image is the minimal variant and does not support persistence; set spec.persistenceMode=Ephemeral or use the standard image")}
+	}
+	if variant == ImageVariantStandard && IsEphemeral(obj) {
+		return field.ErrorList{field.Invalid(fieldPath, obj.Spec.Image, "configured image is the standard variant and requires persistence; set spec.persistenceMode=PlatformDB or use the minimal image")}
 	}
 	return allErrs
 }

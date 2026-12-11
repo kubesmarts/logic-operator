@@ -4445,6 +4445,10 @@ spec:
                     type: string
                 type: object
                 x-kubernetes-map-type: atomic
+              image:
+                type: string
+              imageDigest:
+                type: string
               leaseReplicas:
                 format: int32
                 type: integer

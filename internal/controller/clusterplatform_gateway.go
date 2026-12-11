@@ -137,10 +137,11 @@ func (c *workflowGatewayComponent) applyGatewayClusterRoleBinding(ctx context.Co
 
 func (c *workflowGatewayComponent) applyGatewayDeployment(ctx context.Context, plat *logicv1.ClusterLogicPlatform) error {
 	gwName := workflowGatewayNameCLP(plat)
+	cfg := gatewayLabelConfig(plat)
 	childLabels := ChildLabelsInstance(plat, gwName)
 
 	opts := []ContainerOption{
-		WithDefaultImage(logicv1.DefaultGatewayImage()),
+		WithDefaultImage(logicv1.ResolveGatewayImage()),
 		WorkflowGatewayEnvVars(),
 		WorkflowGatewayPorts(),
 		WorkflowGatewayProbes(),
@@ -149,7 +150,7 @@ func (c *workflowGatewayComponent) applyGatewayDeployment(ctx context.Context, p
 	spec := ToDeploymentSpec(
 		GatewayContainerName,
 		&plat.Spec.Gateway.Application,
-		childLabels,
+		withComponentLabels(childLabels, cfg),
 		SelectorLabels(gwName),
 		opts...,
 	)
@@ -164,7 +165,7 @@ func (c *workflowGatewayComponent) applyGatewayDeployment(ctx context.Context, p
 	spec.Template.Spec.ServiceAccountName = &gwName
 
 	deployment := appsv1ac.Deployment(gwName, plat.Spec.TargetNamespace).
-		WithLabels(childLabels).
+		WithLabels(objectLabels(childLabels, cfg)).
 		WithOwnerReferences(OwnerRef(plat, logicv1.ClusterLogicPlatformKind)).
 		WithSpec(spec)
 
@@ -178,7 +179,7 @@ func (c *workflowGatewayComponent) applyGatewayService(ctx context.Context, plat
 	spec := serviceForGatewayCLP(plat).Spec
 
 	service := corev1ac.Service(gwName, plat.Spec.TargetNamespace).
-		WithLabels(childLabels).
+		WithLabels(objectLabels(childLabels, gatewayLabelConfig(plat))).
 		WithOwnerReferences(OwnerRef(plat, logicv1.ClusterLogicPlatformKind)).
 		WithSpec(spec)
 
@@ -355,6 +356,17 @@ func (c *workflowGatewayComponent) updateWorkflowGatewayStatus(ctx context.Conte
 		status.Replicas.Current = deploy.Status.Replicas
 		status.Replicas.Ready = deploy.Status.ReadyReplicas
 		status.Replicas.Updated = deploy.Status.UpdatedReplicas
+		var prev logicv1.WorkflowGatewayStatus
+		if plat.Status.Gateway != nil {
+			prev = *plat.Status.Gateway
+		}
+		var imageErr error
+		status.Image, status.ImageDigest, imageErr = observeWorkloadImage(ctx, c.Client, plat.Spec.TargetNamespace,
+			&deploy.Spec.Template.Spec, GatewayContainerName, SelectorLabels(gwName),
+			prev.Image, prev.ImageDigest, true)
+		if imageErr != nil {
+			return imageErr
+		}
 		deploymentReady = deploy.Status.ReadyReplicas > 0
 		if deploymentReady {
 			reason = logicv1.ReasonReady

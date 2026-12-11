@@ -37,11 +37,7 @@ import (
 // sooner. Gating on 127.0.0.1 closes that race; otherwise the gateway's dial
 // beats the forward and returns 502.
 func startRunnerContainer(ctx context.Context) (testcontainers.Container, string, int, error) {
-	image := fmt.Sprintf("%s/%s:%s-%s",
-		logicv1.FlowRunnerRegistry,
-		logicv1.FlowRunnerImage,
-		controller.QuarkusFlowVersion,
-		logicv1.ImageVariantMinimal)
+	image := logicv1.ResolveFlowRunnerImage(logicv1.ImageVariantMinimal)
 	portTCP := fmt.Sprintf("%d/tcp", logicv1.QuarkusFlowRunnerHTTPPort)
 
 	// Mount local testdata workflows into the container
