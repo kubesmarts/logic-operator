@@ -30,10 +30,6 @@ const (
 
 	// maxJobNameLength keeps the Job name usable as the "job-name" Pod label value.
 	maxJobNameLength = 63
-
-	// legacyMigrationPartOf is the constant part-of value that pod templates carried before part-of
-	// became per component. Job names hash a template normalized to it, so existing Jobs keep their name.
-	legacyMigrationPartOf = "logic-platform"
 )
 
 // migrationTarget is one datastore migrated by its own Job, since the migrator takes a single datasource.
@@ -108,11 +104,9 @@ func migrationEnvVars(ds *logicv1.DatastoreSpec) []*corev1ac.EnvVarApplyConfigur
 // migrationJobName returns "{platform}-db-migrator-{datastore}-{hash}". Jobs are immutable, so the
 // name hashes the whole pod template: any change in behavior spawns a new Job. Secret values never
 // reach the template, only their name/key coordinates, so rotating a secret does not rerun the Job.
-// The operator-computed labels are not behavior, so the hash uses a normalized copy of the template
-// (see normalizeMigrationTemplate); the template it receives is not mutated.
 func migrationJobName(platformName, datastore string, template *corev1.PodTemplateSpec) string {
 	h := fnv.New32a()
-	data, _ := json.Marshal(normalizeMigrationTemplate(template))
+	data, _ := json.Marshal(template)
 	_, _ = h.Write(data)
 
 	suffix := fmt.Sprintf("-%08x", h.Sum32())
@@ -121,20 +115,6 @@ func migrationJobName(platformName, datastore string, template *corev1.PodTempla
 		base = strings.TrimSuffix(base[:limit], "-")
 	}
 	return base + suffix
-}
-
-// normalizeMigrationTemplate returns a copy of the template as it was hashed before the component
-// labels existed: without component and version, and with the legacy constant part-of.
-// A future operator-computed label only needs adding here.
-func normalizeMigrationTemplate(template *corev1.PodTemplateSpec) *corev1.PodTemplateSpec {
-	normalized := template.DeepCopy()
-	if normalized.Labels == nil {
-		normalized.Labels = map[string]string{}
-	}
-	delete(normalized.Labels, LabelKeyComponent)
-	delete(normalized.Labels, LabelKeyVersion)
-	normalized.Labels[LabelKeyPartOf] = legacyMigrationPartOf
-	return normalized
 }
 
 func buildMigrationJob(plat *logicv1.ClusterLogicPlatform, target migrationTarget) *batchv1.Job {

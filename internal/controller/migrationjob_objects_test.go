@@ -261,43 +261,22 @@ func TestMigrationJobName(t *testing.T) {
 	})
 }
 
-func TestMigrationJobName_IgnoresOperatorComputedLabels(t *testing.T) {
+func TestMigrationJobName_HashesTheWholeTemplate(t *testing.T) {
 	plat := testMigrationPlatform(testDatastore("runtime", logicv1.DBMigrationStrategyJob), logicv1.DatastoreSpec{})
-	nameOf := func(p *logicv1.ClusterLogicPlatform) string {
-		return buildMigrationJob(p, migrationTargets(p)[0]).Name
-	}
 	template := func() *corev1.PodTemplateSpec {
 		return &buildMigrationJob(plat, migrationTargets(plat)[0]).Spec.Template
 	}
 	hashed := func(t *corev1.PodTemplateSpec) string {
 		return migrationJobName(plat.Name, MigrationStreamRuntime, t)
 	}
-	base := nameOf(plat)
+	base := buildMigrationJob(plat, migrationTargets(plat)[0]).Name
 
-	t.Run("label-only changes keep the name", func(t *testing.T) {
+	t.Run("is stable for the same template", func(t *testing.T) {
 		g := gomega.NewWithT(t)
-		tpl := template()
-		tpl.Labels[LabelKeyComponent] = "other"
-		g.Expect(hashed(tpl)).To(gomega.Equal(base))
-		tpl.Labels[LabelKeyVersion] = "9.9.9"
-		g.Expect(hashed(tpl)).To(gomega.Equal(base))
-		tpl.Labels[LabelKeyPartOf] = "another-platform"
-		g.Expect(hashed(tpl)).To(gomega.Equal(base))
-		delete(tpl.Labels, LabelKeyComponent)
-		delete(tpl.Labels, LabelKeyVersion)
-		delete(tpl.Labels, LabelKeyPartOf)
-		g.Expect(hashed(tpl)).To(gomega.Equal(base))
+		g.Expect(hashed(template())).To(gomega.Equal(base))
 	})
 
-	t.Run("does not mutate the template", func(t *testing.T) {
-		g := gomega.NewWithT(t)
-		tpl := template()
-		before := tpl.DeepCopy()
-		hashed(tpl)
-		g.Expect(tpl).To(gomega.Equal(before))
-	})
-
-	t.Run("other template content changes the name", func(t *testing.T) {
+	t.Run("any template change changes the name", func(t *testing.T) {
 		g := gomega.NewWithT(t)
 		tpl := template()
 		tpl.Spec.Containers[0].Image = "other:1"
@@ -306,9 +285,13 @@ func TestMigrationJobName_IgnoresOperatorComputedLabels(t *testing.T) {
 		tpl = template()
 		tpl.Labels["team"] = "other"
 		g.Expect(hashed(tpl)).NotTo(gomega.Equal(base))
+
+		tpl = template()
+		tpl.Labels[LabelKeyVersion] = "9.9.9"
+		g.Expect(hashed(tpl)).NotTo(gomega.Equal(base))
 	})
 
-	t.Run("carries the component labels but a stable name", func(t *testing.T) {
+	t.Run("carries the component labels", func(t *testing.T) {
 		g := gomega.NewWithT(t)
 		job := buildMigrationJob(plat, migrationTargets(plat)[0])
 		g.Expect(job.Spec.Template.Labels).To(gomega.HaveKeyWithValue(LabelKeyComponent, ComponentDBMigrator))
@@ -317,16 +300,6 @@ func TestMigrationJobName_IgnoresOperatorComputedLabels(t *testing.T) {
 		g.Expect(job.Spec.Template.Labels).NotTo(gomega.HaveKey(LabelKeyOperatorVersion))
 		g.Expect(job.Labels).To(gomega.HaveKeyWithValue(LabelKeyOperatorVersion, version.GetOperatorVersion()))
 	})
-}
-
-// The golden name was computed on main (before the component labels existed) for this exact platform,
-// proving that existing Jobs keep their names, so no migration reruns on operator upgrade.
-func TestMigrationJobName_GoldenFromBeforeComponentLabels(t *testing.T) {
-	g := gomega.NewWithT(t)
-	plat := testMigrationPlatform(testDatastore("runtime", logicv1.DBMigrationStrategyJob), logicv1.DatastoreSpec{})
-	plat.Spec.DBMigrator = &logicv1.DBMigratorSpec{Application: logicv1.ApplicationSpec{Image: "my-registry.io/my-migrator:v1.2.3"}}
-
-	g.Expect(buildMigrationJob(plat, migrationTargets(plat)[0]).Name).To(gomega.Equal("test-platform-db-migrator-runtime-7b7bf4ee"))
 }
 
 func TestBuildMigrationJob_RelatedImageEnv(t *testing.T) {
