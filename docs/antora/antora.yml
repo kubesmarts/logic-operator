@@ -1,7 +1,7 @@
 name: logic-operator
 title: Logic Operator
-version: 2.0.0-Alpha4
-display_version: 2.0.0-Alpha4
+version: 2.0.0-Beta1
+display_version: 2.0.0-Beta1
 nav:
   - modules/ROOT/nav.adoc
 asciidoc:

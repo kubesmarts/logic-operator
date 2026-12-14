@@ -42,7 +42,7 @@ kubectl wait --for=condition=Established --timeout=60s \
 Pick the release to install. The Helm chart does not contain the CRDs, so apply the release's `crds.yaml` first:
 
 ```sh
-VERSION=2.0.0-Alpha4
+VERSION=2.0.0-Beta1
 curl -fsSL "https://github.com/kubesmarts/logic-operator/releases/download/v${VERSION}/crds.yaml" \
   | kubectl apply --server-side -f -
 ```
@@ -82,24 +82,24 @@ kubectl apply -n logic-platform \
 kubectl wait -n logic-platform --for=condition=available deployment/postgresql --timeout=120s
 ```
 
-The sample uses a demo password and a default StorageClass. For anything beyond a test cluster, use your own managed PostgreSQL or database operator and point the `ClusterLogicPlatform` at it, following the [CRD reference](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/crd-reference/clusterlogicplatform.html).
+The sample uses a demo password and a default StorageClass. For anything beyond a test cluster, use your own managed PostgreSQL or database operator and point the `ClusterLogicPlatform` at it, following the [CRD reference](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/crd-reference/clusterlogicplatform.html).
 
 ## 3. Run your first workflow
 
-From here, follow the [documentation](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/index.html). Create the resources in this order, because each one refers to the previous:
+From here, follow the [documentation](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/index.html). Create the resources in this order, because each one refers to the previous:
 
 | Order | Resource | What it does | Reference |
 |-------|----------|--------------|-----------|
-| 1 | `ClusterLogicPlatform` | Deploys the Workflow Gateway (and Data Index and Vector if configured) into its `targetNamespace`. There is one per cluster, and the namespace must already exist. | [ClusterLogicPlatform](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/crd-reference/clusterlogicplatform.html) |
-| 2 | `LogicFlowRuntime` | Runs the Quarkus Flow Runner as a Deployment and Service. `persistenceMode: Ephemeral` needs no database. `PlatformDB` uses the PostgreSQL from section 2 through `platformRef`. | [LogicFlowRuntime](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/crd-reference/logicflowruntime.html) |
-| 3 | `LogicFlowDefinition` | Holds the workflow document and points to its runtime with `runtimeRef`. The operator loads it into the runtime. | [LogicFlowDefinition](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/crd-reference/logicflowdefinition.html) |
-| 4 | Invoke it | Call the Workflow Gateway at `/v1/runtime/{namespace}/{name}/{version}/sync`. The namespace is the one the `LogicFlowDefinition` is created in. | [Workflow Gateway](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/components/workflow-gateway.html) |
-| 5 | `LogicFlowService` (optional) | Adds an external endpoint and traffic splitting between workflow versions. | [LogicFlowService](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/crd-reference/logicflowservice.html) |
+| 1 | `ClusterLogicPlatform` | Deploys the Workflow Gateway (and Data Index and Vector if configured) into its `targetNamespace`. There is one per cluster, and the namespace must already exist. | [ClusterLogicPlatform](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/crd-reference/clusterlogicplatform.html) |
+| 2 | `LogicFlowRuntime` | Runs the Quarkus Flow Runner as a Deployment and Service. `persistenceMode: Ephemeral` needs no database. `PlatformDB` uses the PostgreSQL from section 2 through `platformRef`. | [LogicFlowRuntime](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/crd-reference/logicflowruntime.html) |
+| 3 | `LogicFlowDefinition` | Holds the workflow document and points to its runtime with `runtimeRef`. The operator loads it into the runtime. | [LogicFlowDefinition](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/crd-reference/logicflowdefinition.html) |
+| 4 | Invoke it | Call the Workflow Gateway at `/v1/runtime/{namespace}/{name}/{version}/sync`. The namespace is the one the `LogicFlowDefinition` is created in. | [Workflow Gateway](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/components/workflow-gateway.html) |
+| 5 | `LogicFlowService` (optional) | Adds an external endpoint and traffic splitting between workflow versions. | [LogicFlowService](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/crd-reference/logicflowservice.html) |
 
 Two guided paths use exactly these resources:
 
-- **[Hello World](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/samples/hello-world.html)**: an ephemeral runtime and a one-step workflow, with no database. Start here.
-- **[Durable workflow with PostgreSQL](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/samples/persistence.html)**: builds on section 2 to add durable state, workflow history, and Data Index GraphQL queries.
+- **[Hello World](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/samples/hello-world.html)**: an ephemeral runtime and a one-step workflow, with no database. Start here.
+- **[Durable workflow with PostgreSQL](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/samples/persistence.html)**: builds on section 2 to add durable state, workflow history, and Data Index GraphQL queries.
 
 ### Reaching the Workflow Gateway
 
@@ -118,7 +118,7 @@ The gateway is a ClusterIP Service (`<platform-name>-workflow-gateway`, port 80)
 
 > **Running on KIND?** The sample manifests in [`config/samples/`](config/samples/) expose the gateway at `gateway.lvh.me` through an Ingress, so **KIND needs the NGINX Ingress controller** (ingress-nginx) with ports 80 and 443 mapped to your machine. A plain `kind create cluster` has neither, and the sample URLs will not respond. Use `make kind-create`, which installs ingress-nginx and applies the port mapping from [`hack/kind-config.yaml`](hack/kind-config.yaml). Otherwise, install ingress-nginx yourself using its [KIND provider manifest](https://kubernetes.github.io/ingress-nginx/deploy/#kind) on a cluster created with those port mappings, or use port forwarding as above. `*.lvh.me` resolves to `127.0.0.1`, so no `/etc/hosts` edits are needed.
 
-Other useful pages: [Runtime Model](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/concepts/runtime-model.html), [Durable Workflows](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/concepts/durable-workflows.html), [Monitoring](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/deployment/monitoring.html), and [Troubleshooting](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Alpha4/deployment/troubleshooting.html).
+Other useful pages: [Runtime Model](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/concepts/runtime-model.html), [Durable Workflows](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/concepts/durable-workflows.html), [Monitoring](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/deployment/monitoring.html), and [Troubleshooting](https://kubesmarts.org/logic-operator/logic-operator/2.0.0-Beta1/deployment/troubleshooting.html).
 
 ## 4. Development with KIND
 
