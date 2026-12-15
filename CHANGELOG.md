@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.0.0-Beta1]
+
 ### Added
 
 - Component images resolve from `RELATED_IMAGE_*` environment variables on the manager Deployment (OLM `spec.relatedImages`), falling back to the images built into the operator (#129).
@@ -11,8 +13,10 @@
 
 ### Changed
 
+- The operator, Workflow Gateway, Data Index and DB Migrator default to `2.0.0-Beta1`. Both Quarkus Flow Runner variants use `1.5.1`.
+- Vector now collects logs only from pods labeled `app.kubernetes.io/managed-by=logic-operator` in the configured workflow namespaces.
 - `DATA_INDEX_VERSION` holds only the semantic version; the `-postgresql` flavor is applied when building the image tag. Published image tags are unchanged.
-- Workflow Gateway uses the Quarkus Flow 1.4.0 `/sync` endpoint for synchronous execution and no longer sends the deprecated `wait` parameter. Sync responses now contain the workflow output directly.
+- Workflow Gateway uses the Quarkus Flow `/sync` endpoint for synchronous execution and no longer sends the deprecated `wait` parameter. Sync responses now contain the workflow output directly.
 - Workflow Gateway locates instances missing from its cache through the runner `discovery` endpoint before routing suspend, resume, and cancel.
 
 ### Deprecated

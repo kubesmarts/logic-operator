@@ -6,6 +6,10 @@ Open `.agents/skills/logic-start-work/SKILL.md` **in that source checkout** and 
 
 # Repository-specific instructions
 
+## Release preparation
+
+When preparing a release branch or upgrading release versions, load [prepare-release](.agents/skills/prepare-release/SKILL.md) after the shared startup guidance.
+
 ## Working Mode
 
 **Your Primary Role:**
